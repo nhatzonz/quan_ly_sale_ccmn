@@ -1,0 +1,116 @@
+# NVN HOME: quản lý CTV sale trọ & hoa hồng
+
+Web quản trị thay cho file Google Sheet "Hoa hồng phòng nhóm": quản lý CTV, phòng khách xem / chốt, hoa hồng nhận từ công ty, thưởng, trả tiền CTV và báo cáo theo tháng. CTV có trang riêng trên điện thoại để xem phòng và tiền của mình.
+
+## Cấu trúc
+
+```
+apps/api/         NestJS 12 + Prisma 7 + SQLite   (cổng 3000, mọi route dưới /api)
+  data/app.db     DB test dùng chung giữa các máy (có trên git)
+  prisma/         schema.prisma và các migration
+apps/web/         React 19 + Vite 8 + Ant Design 6 (cổng 5173 khi dev)
+packages/shared/  Dùng chung cho api và web:
+                  - commission.ts  hàm tính hoa hồng (nguồn duy nhất)
+                  - stage.ts       tiến độ phòng: chờ chốt → chờ nhận HH → chưa trả CTV → hoàn tất
+                  - parser.ts      tách tin nhắn form phòng CTV gửi
+                  - money.ts       đọc tiền kiểu "6tr2", "500k", "4.100.000đ"
+                  - schemas.ts     kiểm tra dữ liệu (zod), api và form dùng chung
+docs/DEPLOY.md    Đưa lên VPS (PM2, Caddy, HTTPS, sao lưu)
+```
+
+## Chạy trên máy mới (clone từ git)
+
+Cần Node.js 22 trở lên.
+
+```bash
+npm install
+cp apps/api/.env.example apps/api/.env   # rồi sửa giá trị, xem bảng dưới
+npm run db:generate -w @ccmn/api         # sinh Prisma client (không có trên git)
+npm run db:deploy                        # cập nhật DB lên migration mới nhất, không xoá dữ liệu
+npm run dev                              # chạy shared + api + web
+```
+
+Mở http://localhost:5173 và đăng nhập bằng tài khoản admin **đang có trong `apps/api/data/app.db`**.
+
+`apps/api/.env`:
+
+| Biến | Ghi chú |
+|---|---|
+| `DATABASE_URL` | Giữ `"file:./data/app.db"` để dùng DB có sẵn |
+| `JWT_SECRET` | Chuỗi ngẫu nhiên ≥ 32 ký tự. **Dùng cùng giá trị với máy cũ**: mật khẩu tạm của CTV được mã hoá bằng khoá này, khác khoá thì không xem lại được (bấm "Đặt lại mật khẩu" để tạo mới) |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | Chỉ dùng khi DB **chưa có** admin. DB có sẵn thì bỏ qua |
+| `SESSION_DAYS` | Số ngày giữ đăng nhập, mặc định `30` |
+| `PORT` | `3000` |
+| `COOKIE_SECURE` | `false` khi chạy local, `true` khi chạy sau HTTPS |
+
+Quên mật khẩu admin: `npm run admin:reset -- <mật khẩu tạm>`.
+
+### Bắt đầu với DB trống
+
+Xoá (hoặc đổi tên) `apps/api/data/app.db` rồi chạy `npm run db:deploy`. Lần chạy API đầu tiên sẽ tạo admin theo `ADMIN_USERNAME` / `ADMIN_PASSWORD`, đăng nhập lần đầu phải đổi mật khẩu.
+
+## Trước khi commit / push
+
+- **Dừng API** trước khi commit. SQLite chạy chế độ WAL: khi API đang chạy, dữ liệu mới có thể còn nằm trong `app.db-wal` (file này không lên git). Dừng API xong `app.db-wal` về 0 byte là đủ dữ liệu.
+- DB có SĐT khách: **để repo ở chế độ riêng tư (private)**.
+- Không đưa lên git: `.env`, `node_modules`, `dist`, Prisma client sinh tự động, file Excel (`*.xlsx`, `*.xls`), thư mục `/data/` ở gốc, `backups/`. Xem `.gitignore`.
+
+## Lệnh hay dùng
+
+| Lệnh | Việc |
+|---|---|
+| `npm run dev` | Chạy dev cả 3 phần |
+| `npm test` | Test package dùng chung, api và e2e (DB tạm, không đụng `app.db`) |
+| `npm run test:e2e -w @ccmn/api` | Chỉ test e2e |
+| `npm run db:generate -w @ccmn/api` | Sinh lại Prisma client sau khi pull schema mới |
+| `npm run db:deploy` | Áp migration mới vào DB (sau khi pull code có migration mới) |
+| `npm run db:migrate` | Tạo migration sau khi sửa `schema.prisma` |
+| `npm run db:studio` | Xem / sửa dữ liệu bằng Prisma Studio |
+| `npm run db:backup` | Sao lưu DB vào `apps/api/backups`, giữ 30 bản |
+| `npm run build` | Build cả 3 phần |
+| `npm start` | Chạy bản đã build: API phục vụ luôn giao diện ở cổng 3000 |
+| `npm run admin:reset -- <mật khẩu tạm>` | Đặt lại mật khẩu admin |
+
+Sau mỗi lần `git pull`: `npm install`, `npm run db:generate -w @ccmn/api`, `npm run db:deploy`.
+
+## Chức năng
+
+| Trang | Việc |
+|---|---|
+| Phòng (trang mặc định) | Danh sách phòng theo tháng; tìm kiếm và lọc (tháng, CTV) trên header; tab theo tiến độ; thêm / sửa phòng ở trang riêng, dán tin nhắn CTV để tự điền; menu ⋮: sao chép tin gốc, khách chốt, đã nhận tiền công ty, đã chuyển tiền CTV, xoá; chọn nhiều phòng để làm hàng loạt; xuất Excel |
+| Tổng quan | 12 ô số liệu tháng: đã chốt, HH nhận về, đã nhận / chưa nhận từ công ty, HH và thưởng phải trả CTV, đã trả, còn nợ, tổng phải trả, lãi (tổng, đã nhận, chưa nhận); việc cần làm; bảng theo CTV; xuất Excel tổng hợp |
+| Trả CTV | CTV đang được nợ bao nhiêu; chọn phòng để trả (mặc định chỉ phòng đã nhận HH); mã VietQR; tin đối soát; lịch sử và huỷ đợt trả |
+| Cộng tác viên | Thêm / sửa ở trang riêng; tạo tài khoản; tài khoản chưa đổi mật khẩu lần đầu hiện mật khẩu tạm để gửi lại; quyền xem riêng; "Xem như CTV" |
+| Nhập Excel cũ | Xem trước rồi mới ghi; nhập lại cùng file không bị trùng |
+| Cài đặt | % trừ mặc định, quyền xem mặc định của CTV |
+| Trang CTV (điện thoại) | Chỉ phòng và tiền của chính mình, chỉ những phần admin cho xem |
+
+Trên điện thoại: thanh điều hướng dưới cùng (Phòng, Tổng quan, Trả CTV, CTV, Thêm); đổi mật khẩu và đăng xuất nằm trong mục "Thêm".
+
+Phòng đã trả tiền cho CTV bị khoá: không đổi được CTV, trạng thái, tiền và không xoá được. Muốn sửa thì huỷ đợt trả ở trang Trả CTV.
+
+## Quy tắc tính tiền
+
+- Tiền lưu số nguyên (đồng), tỷ lệ lưu phần vạn (40% = 4000).
+- Chỉ phòng **Đã chốt** mới tính tiền. Chờ chốt, Không chốt, **Bỏ cọc**: mọi khoản = 0 nhưng vẫn giữ thông tin.
+- HH nhận về = giá × %gốc. HH CTV = giá × (%gốc − %trừ). Chủ nhóm không nhận HH CTV.
+- Tổng trả CTV = HH CTV + thưởng. Lãi = HH nhận về − tổng trả CTV.
+- Tháng tính theo **ngày xem phòng**.
+- Đã nhận tiền công ty: lưu ngày nhận (`commissionReceivedAt`). Đã trả CTV: phòng thuộc một đợt trả (`payoutId`).
+- "Khách fix 200k", "lộc 100k"... chỉ là ghi chú, không tự trừ.
+
+## Chuyển sang MySQL
+
+Schema không dùng enum, kiểu riêng hay hàm ngày riêng của SQLite. Khi cần:
+
+1. `schema.prisma`: đổi `provider = "sqlite"` thành `"mysql"`.
+2. Cài `@prisma/adapter-mariadb`, thay `PrismaBetterSqlite3` trong `apps/api/src/prisma/prisma.service.ts`.
+3. `DATABASE_URL="mysql://user:pass@host:3306/ten_db"`, xoá thư mục `prisma/migrations`, chạy `npm run db:migrate`.
+4. Chuyển dữ liệu cũ bằng script xuất/nhập (viết khi cần).
+
+## Bảo mật
+
+- Phiên đăng nhập lưu trong cookie httpOnly, sameSite=lax. Chạy sau HTTPS thì đặt `COOKIE_SECURE=true`.
+- Sai mật khẩu 5 lần: khoá tạm 15 phút. Đổi / đặt lại mật khẩu, khoá tài khoản: các phiên cũ mất hiệu lực ngay.
+- Mật khẩu tạm của CTV lưu mã hoá (AES-256-GCM, khoá suy từ `JWT_SECRET`), chỉ admin xem được, tự xoá khi CTV đổi mật khẩu.
+- CTV chỉ gọi được API của chính mình; API admin trả 403.
