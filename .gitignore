@@ -1,0 +1,31 @@
+node_modules
+dist
+*.log
+*.local
+*.tsbuildinfo
+coverage/
+
+# Biến môi trường thật (mật khẩu admin, JWT_SECRET). Máy mới: copy apps/api/.env.example thành .env
+.env
+
+# Database SQLite: bỏ qua mọi DB, trừ DB test dùng chung giữa các máy
+*.db
+!apps/api/data/app.db
+# File tạm của SQLite (chế độ WAL), sinh lại khi chạy
+*.db-journal
+*.db-wal
+*.db-shm
+backups/
+
+# Prisma client sinh tự động (npm run build hoặc npm run db:generate trong apps/api)
+apps/api/src/generated/
+
+# Dữ liệu Excel gốc (có SĐT khách)
+/data/
+*.xlsx
+*.xls
+
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store

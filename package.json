@@ -1,0 +1,29 @@
+{
+  "name": "quan-ly-sale-ccmn",
+  "private": true,
+  "description": "Quản lý CTV sale trọ và hoa hồng",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build:shared": "npm run build -w @ccmn/shared",
+    "build": "npm run build -w @ccmn/shared && npm run build -w @ccmn/api && npm run build -w @ccmn/web",
+    "dev": "npm run build:shared && concurrently -n shared,api,web -c gray,blue,green \"npm run dev -w @ccmn/shared\" \"npm run start:dev -w @ccmn/api\" \"npm run dev -w @ccmn/web\"",
+    "test": "npm run build:shared && npm test -w @ccmn/shared && npm test -w @ccmn/api && npm run test:e2e -w @ccmn/api",
+    "db:migrate": "npm run db:migrate -w @ccmn/api",
+    "db:studio": "npm run db:studio -w @ccmn/api",
+    "db:deploy": "npm run db:deploy -w @ccmn/api",
+    "db:backup": "npm run db:backup -w @ccmn/api",
+    "admin:reset": "npm run admin:reset -w @ccmn/api --",
+    "start": "npm run start:prod -w @ccmn/api"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  },
+  "allowScripts": {
+    "prisma@7.10.1": true,
+    "better-sqlite3@12.11.1": true,
+    "@prisma/engines@7.10.1": true
+  }
+}

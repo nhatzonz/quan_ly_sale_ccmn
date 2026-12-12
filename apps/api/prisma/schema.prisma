@@ -1,0 +1,182 @@
+// Schema DB quản lý CTV sale trọ.
+//
+// Quy ước để chuyển SQLite -> MySQL chỉ cần đổi provider và adapter:
+// - Không dùng enum của DB: trạng thái, vai trò lưu String, kiểm tra ở code (packages/shared/constants.ts).
+// - Không dùng kiểu riêng (@db.*, Json). Khi chuyển MySQL mới thêm @db.VarChar nếu cần.
+// - Tiền lưu Int (đồng), tỷ lệ lưu Int phần vạn (40% = 4000).
+// - Lọc theo tháng bằng khoảng ngày (gte/lt), không dùng hàm ngày riêng của DB.
+// - Tìm kiếm qua cột searchText đã bỏ dấu, chữ thường.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+/// Tài khoản đăng nhập: ADMIN hoặc CTV
+model User {
+  id                 Int       @id @default(autoincrement())
+  username           String    @unique
+  passwordHash       String
+  /// ADMIN | CTV
+  role               String
+  /// Tài khoản CTV gắn với 1 CTV
+  ctvId              Int?      @unique
+  ctv                Ctv?      @relation(fields: [ctvId], references: [id])
+  active             Boolean   @default(true)
+  /// Bắt đổi mật khẩu ở lần đăng nhập tới (mật khẩu do admin cấp)
+  mustChangePassword Boolean   @default(true)
+  failedLoginCount   Int       @default(0)
+  lockedUntil        DateTime?
+  lastLoginAt        DateTime?
+  /// Tăng lên khi đổi/đặt lại mật khẩu hoặc khoá tài khoản để vô hiệu các phiên cũ
+  tokenVersion       Int       @default(0)
+  /// Mật khẩu tạm (mã hoá) do admin cấp, xoá khi CTV đổi mật khẩu. Để admin xem lại và gửi lại cho CTV
+  tempPasswordEnc    String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+}
+
+/// Cộng tác viên
+model Ctv {
+  id              Int         @id @default(autoincrement())
+  name            String
+  phone           String?
+  bankName        String?
+  bankAccount     String?
+  bankAccountName String?
+  /// % trừ riêng (phần vạn). null = dùng mặc định trong Setting
+  deductionBps    Int?
+  /// Chủ nhóm: không nhận hoa hồng CTV
+  isOwner         Boolean     @default(false)
+  active          Boolean     @default(true)
+  note            String?
+  searchText      String      @default("")
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  deletedAt       DateTime?
+  user            User?
+  deals           Deal[]
+  payouts         Payout[]
+  viewPolicy      ViewPolicy?
+
+  @@index([deletedAt, active])
+}
+
+/// Phòng / khách CTV đem về
+model Deal {
+  id                   Int       @id @default(autoincrement())
+  ctvId                Int
+  ctv                  Ctv       @relation(fields: [ctvId], references: [id])
+  /// CHO_CHOT | DA_CHOT | KHONG_CHOT | BO_COC
+  status               String    @default("CHO_CHOT")
+  roomCode             String?
+  address              String
+  area                 String?
+  /// Giá phòng (đồng)
+  price                Int
+  priceText            String?
+  customerPhone        String?
+  /// Các SĐT khác, ngăn cách bằng dấu phẩy
+  customerPhonesExtra  String?
+  customerName         String?
+  /// Ngày xem phòng (00:00 UTC). Dùng để tính tháng
+  viewDate             DateTime
+  viewTimeText         String?
+  /// Tin nhắn gốc CTV gửi
+  rawMessage           String?
+  /// Bản chụp tỷ lệ tại lúc nhập (phần vạn)
+  rateBps              Int
+  deductionBps         Int
+  isOwnerSnapshot      Boolean   @default(false)
+  bonus                Int       @default(0)
+  /// Các cột tiền tính sẵn bằng calcCommission (packages/shared) khi lưu
+  grossCommission      Int       @default(0)
+  ctvCommission        Int       @default(0)
+  ctvTotal             Int       @default(0)
+  profit               Int       @default(0)
+  /// Ngày chủ nhóm thu được hoa hồng từ chủ nhà. null = chưa thu
+  commissionReceivedAt DateTime?
+  /// Đợt thanh toán cho CTV. null = chưa trả
+  payoutId             Int?
+  payout               Payout?   @relation(fields: [payoutId], references: [id])
+  note                 String?
+  searchText           String    @default("")
+  createdById          Int?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  deletedAt            DateTime?
+
+  @@index([viewDate])
+  @@index([ctvId, viewDate])
+  @@index([status])
+  @@index([customerPhone])
+  @@index([payoutId])
+}
+
+/// Một lần chuyển khoản cho CTV, gồm nhiều phòng
+model Payout {
+  id          Int      @id @default(autoincrement())
+  ctvId       Int
+  ctv         Ctv      @relation(fields: [ctvId], references: [id])
+  paidAt      DateTime
+  amount      Int
+  note        String?
+  createdById Int?
+  createdAt   DateTime @default(now())
+  deals       Deal[]
+
+  @@index([ctvId, paidAt])
+}
+
+/// Quyền xem của CTV. ctvId = null là mẫu mặc định áp cho mọi CTV
+model ViewPolicy {
+  id                  Int       @id @default(autoincrement())
+  ctvId               Int?      @unique
+  ctv                 Ctv?      @relation(fields: [ctvId], references: [id])
+  showRoomCode        Boolean   @default(true)
+  showAddress         Boolean   @default(true)
+  showPrice           Boolean   @default(true)
+  showViewDate        Boolean   @default(true)
+  showCustomerName    Boolean   @default(false)
+  showCustomerPhone   Boolean   @default(false)
+  showCtvRate         Boolean   @default(false)
+  showCtvCommission   Boolean   @default(true)
+  showBonus           Boolean   @default(true)
+  showPaymentStatus   Boolean   @default(true)
+  showPayoutHistory   Boolean   @default(true)
+  showNote            Boolean   @default(false)
+  /// Trạng thái được xem, ngăn cách bằng dấu phẩy, ví dụ "DA_CHOT,BO_COC"
+  visibleStatuses     String    @default("DA_CHOT,BO_COC")
+  /// Chỉ xem phòng có ngày xem từ ngày này. null = không giới hạn
+  visibleFrom         DateTime?
+  updatedAt           DateTime  @updatedAt
+}
+
+/// Cấu hình hệ thống dạng khoá - giá trị
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+/// Nhật ký: đăng nhập, thay đổi dữ liệu quan trọng
+model ActivityLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int?
+  action    String
+  entity    String?
+  entityId  Int?
+  /// Chi tiết dạng JSON (lưu chuỗi để chạy được trên mọi DB)
+  detail    String?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+}

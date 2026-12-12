@@ -1,0 +1,215 @@
+import type { INestApplication } from '@nestjs/common';
+import ExcelJS from 'exceljs';
+import request from 'supertest';
+import type { App } from 'supertest/types.js';
+import { createTestApp, loginAdmin } from './helpers.js';
+
+/** Tạo file Excel giống cấu trúc sheet "Danh sách phòng" cũ (SĐT giả) */
+async function buildOldWorkbook(): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Danh sách phòng');
+  ws.addRow(['QUẢN LÝ PHÒNG & HOA HỒNG CTV']);
+  ws.addRow([
+    'STT', 'CTV', 'THÔNG TIN PHÒNG', 'KHÁCH ĐÃ\nCHỐT CHƯA', 'HOA HỒNG CTV', '% HOA HỒNG', 'HOA HỒNG\nNHẬN VỀ',
+    'ĐÃ NHẬN\nHOA HỒNG', ' CHUYỂN HH CTV', 'GHI CHÚ', 'THƯỞNG', '% TRỪ',
+  ]);
+  const msg = (addr: string, price: string, phone: string, date: string) =>
+    `🏆TL21House🏆\n☘️Địa chỉ : ${addr}\n☘️Giá : ${price}\n☘️Sdt khách : ${phone}\n☘️Thời gian xem : ${date}\n☘️CTV : Nhất\n☘️MÃ PHÒNG : 524`;
+  ws.addRow([1, 'Phong', msg('số 48 ngõ 445 lạc long quân, quận tây hồ', '6tr2', '0911000001', 'sáng 7/11'), 'Đã chốt', null, 0.3, null, 'Đã nhận', 'Đã chuyển', 'fix giá', '100k']);
+  ws.addRow([2, 'Nhất', msg('Ngõ 66 Hồ Tùng Mậu - Cầu Giấy', '3tr', '0911000002', 'Xem luôn'), 'Đã chốt', null, 0.3, null, 'Đã nhận', 'Đã chuyển']);
+  ws.addRow([3, 'Bích', msg('105 Đình Thôn, Nam Từ Liêm', '5tr2', '0911000003', '16h ngày 11/11'), 'Đã chốt', null, 0.4]);
+  ws.addRow([4, 'Bích', msg('ngõ 5', 'thoả thuận', '0911000004', '12/11'), 'Chưa chốt']);
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+describe('Phòng, thanh toán, báo cáo, cổng CTV, nhập Excel (e2e)', () => {
+  let app: INestApplication<App>;
+  let cleanup: () => Promise<void>;
+
+  beforeAll(async () => {
+    ({ app, cleanup } = await createTestApp());
+  }, 60_000);
+
+  afterAll(async () => {
+    await cleanup?.();
+  });
+
+  it('nghiệp vụ chính', async () => {
+    const admin = await loginAdmin(app);
+    const sinh = (await admin.post('/api/ctvs').send({ name: 'Sinh' }).expect(201)).body;
+    const owner = (await admin.post('/api/ctvs').send({ name: 'Nhất', isOwner: true }).expect(201)).body;
+
+    // Thêm phòng: % trừ mặc định 10%, thưởng 100k
+    const deal = (
+      await admin
+        .post('/api/deals')
+        .send({
+          ctvId: sinh.id,
+          status: 'DA_CHOT',
+          address: 'Số 34 ngõ 146 Phan Kế Bính',
+          area: 'Ba Đình',
+          price: 6_200_000,
+          rateBps: 4000,
+          bonus: 100_000,
+          viewDate: '2026-11-21',
+          customerPhone: '090 000 0001',
+        })
+        .expect(201)
+    ).body;
+    expect(deal).toMatchObject({
+      deductionBps: 1000,
+      grossCommission: 2_480_000,
+      ctvCommission: 1_860_000,
+      ctvTotal: 1_960_000,
+      profit: 520_000,
+      customerPhone: '0900000001',
+      payout: null,
+    });
+
+    // Phòng của chủ nhóm: không có HH CTV
+    const ownerDeal = (
+      await admin
+        .post('/api/deals')
+        .send({ ctvId: owner.id, status: 'DA_CHOT', address: 'Mễ Trì', price: 3_300_000, rateBps: 3000, viewDate: '2026-11-21' })
+        .expect(201)
+    ).body;
+    expect(ownerDeal).toMatchObject({ ctvCommission: 0, profit: 990_000 });
+
+    // Phòng bỏ cọc: tiền = 0, vẫn giữ thông tin
+    const lost = (
+      await admin
+        .post('/api/deals')
+        .send({ ctvId: sinh.id, status: 'BO_COC', address: 'Đê La Thành', price: 5_000_000, rateBps: 3000, viewDate: '2026-11-22' })
+        .expect(201)
+    ).body;
+    expect(lost).toMatchObject({ grossCommission: 0, ctvTotal: 0, address: 'Đê La Thành' });
+
+    // Cảnh báo trùng khách
+    const dup = await admin.get('/api/deals/duplicates?phone=0900000001').expect(200);
+    expect(dup.body).toHaveLength(1);
+
+    // Danh sách tháng 11, tìm không dấu
+    const list = await admin.get('/api/deals?month=2026-11').expect(200);
+    expect(list.body.totals).toMatchObject({ count: 3, closedCount: 2, grossCommission: 3_470_000, bonus: 100_000 });
+    expect((await admin.get('/api/deals?month=2026-11&search=phan ke binh').expect(200)).body.total).toBe(1);
+    expect((await admin.get('/api/deals?month=2026-12').expect(200)).body.total).toBe(0);
+
+    // Tiến độ: số đếm theo từng giai đoạn và lọc theo giai đoạn
+    expect(list.body.stageCounts).toMatchObject({ CHO_NHAN_HH: 2, BO_COC: 1, HOAN_TAT: 0 });
+    expect(list.body.items.find((d: { id: number }) => d.id === deal.id).stage).toBe('CHO_NHAN_HH');
+    expect((await admin.get('/api/deals?month=2026-11&stage=BO_COC').expect(200)).body.total).toBe(1);
+
+    // Đánh dấu đã thu HH
+    const bulk = await admin
+      .post('/api/deals/bulk')
+      .send({ ids: [deal.id, lost.id], action: 'MARK_RECEIVED', date: '2026-11-25' })
+      .expect(200);
+    expect(bulk.body.updated).toBe(1);
+    expect(bulk.body.skipped).toEqual([{ id: lost.id, reason: 'Phòng chưa chốt' }]);
+
+    // Thanh toán: CTV đang được nợ
+    const outstanding = await admin.get('/api/payouts/outstanding').expect(200);
+    expect(outstanding.body).toEqual([expect.objectContaining({ ctvId: sinh.id, amount: 1_960_000, receivedAmount: 1_960_000 })]);
+    await admin.post('/api/payouts').send({ ctvId: sinh.id, dealIds: [ownerDeal.id], paidAt: '2026-11-30' }).expect(400);
+    const payout = (
+      await admin.post('/api/payouts').send({ ctvId: sinh.id, dealIds: [deal.id], paidAt: '2026-11-30' }).expect(201)
+    ).body;
+    expect(payout).toMatchObject({ amount: 1_960_000, dealCount: 1, paidAt: '2026-11-30' });
+    const afterPay = (await admin.get('/api/deals?month=2026-11&stage=HOAN_TAT,CHUA_TRA_CTV').expect(200)).body;
+    expect(afterPay.items.map((d: { id: number; stage: string }) => [d.id, d.stage])).toContainEqual([deal.id, 'HOAN_TAT']);
+
+    // Đã thanh toán: không sửa tiền / trạng thái được, sửa ghi chú thì được
+    await admin.patch(`/api/deals/${deal.id}`).send({ price: 7_000_000 }).expect(409);
+    await admin.patch(`/api/deals/${deal.id}`).send({ status: 'BO_COC' }).expect(409);
+    await admin.delete(`/api/deals/${deal.id}`).expect(409);
+    await admin.patch(`/api/deals/${deal.id}`).send({ note: 'lộc nhất 100k' }).expect(200);
+
+    // Dashboard tháng 11
+    const dash = (await admin.get('/api/reports/dashboard?month=2026-11').expect(200)).body;
+    expect(dash.totals).toMatchObject({
+      grossCommission: 3_470_000,
+      ctvTotal: 1_960_000,
+      paid: 1_960_000,
+      owed: 0,
+      profit: 1_510_000,
+      grossReceived: 2_480_000,
+      profitReceived: 520_000,
+      profitPending: 990_000,
+      depositLost: 1,
+    });
+
+    // Xuất Excel
+    const xlsx = await admin.get('/api/reports/export/deals?month=2026-11').buffer(true).expect(200);
+    expect(xlsx.headers['content-type']).toContain('spreadsheetml');
+    await admin.get('/api/reports/export/summary?month=2026-11').expect(200);
+
+    // Cổng CTV: chỉ thấy trường được phép, không bao giờ thấy tiền của chủ nhóm
+    const cred = (await admin.post(`/api/ctvs/${sinh.id}/account`).send({ username: 'sinh' }).expect(201)).body;
+    const ctv = request.agent(app.getHttpServer());
+    await ctv.post('/api/auth/login').send({ username: 'sinh', password: cred.password }).expect(200);
+    await ctv.post('/api/auth/change-password').send({ currentPassword: cred.password, newPassword: 'ctv-moi-12345' }).expect(200);
+    const view = (await ctv.get('/api/me/overview?month=2026-11').expect(200)).body;
+    expect(view.summary).toMatchObject({ dealCount: 2, closedCount: 1, depositLostCount: 1, ctvTotal: 1_960_000, paid: 1_960_000, unpaid: 0, unpaidAllTime: 0 });
+    const seen = view.deals.find((d: { id: number }) => d.id === deal.id);
+    expect(seen).toMatchObject({ ctvCommission: 1_860_000, bonus: 100_000, paid: true, paidAt: '2026-11-30' });
+    for (const secret of ['grossCommission', 'profit', 'rateBps', 'deductionBps', 'customerPhone', 'rawMessage', 'note']) {
+      expect(seen).not.toHaveProperty(secret);
+    }
+    expect(view.deals.some((d: { id: number }) => d.id === ownerDeal.id)).toBe(false);
+    await ctv.get('/api/deals').expect(403);
+    await ctv.get(`/api/ctvs/${owner.id}/portal-preview`).expect(403);
+
+    // Admin tắt quyền xem HH cho riêng CTV này
+    const policy = (await admin.get(`/api/ctvs/${sinh.id}/view-policy`).expect(200)).body;
+    expect(policy.custom).toBe(false);
+    await admin
+      .put(`/api/ctvs/${sinh.id}/view-policy`)
+      .send({ ...policy.policy, showCtvCommission: false, showCustomerPhone: true })
+      .expect(200);
+    const view2 = (await ctv.get('/api/me/overview?month=2026-11').expect(200)).body;
+    const seen2 = view2.deals.find((d: { id: number }) => d.id === deal.id);
+    expect(seen2).not.toHaveProperty('ctvCommission');
+    expect(seen2).toMatchObject({ customerPhone: '0900000001', bonus: 100_000, ctvTotal: 100_000 });
+    expect(view2.summary).not.toHaveProperty('ctvCommission');
+    // Xem như CTV từ phía admin ra đúng dữ liệu CTV thấy
+    expect((await admin.get(`/api/ctvs/${sinh.id}/portal-preview?month=2026-11`).expect(200)).body).toEqual(view2);
+
+    // Huỷ đợt thanh toán: phòng trở lại chưa trả
+    await admin.delete(`/api/payouts/${payout.id}`).expect(204);
+    expect((await admin.get(`/api/deals/${deal.id}`).expect(200)).body.payout).toBeNull();
+  });
+
+  it('nhập Excel cũ: xem trước, nhập, nhập lại không trùng', async () => {
+    const admin = await loginAdmin(app).catch(async () => {
+      // Admin đã đổi mật khẩu ở test trước
+      const a = request.agent(app.getHttpServer());
+      await a.post('/api/auth/login').send({ username: 'admin', password: 'mat-khau-moi-1' }).expect(200);
+      return a;
+    });
+    const file = await buildOldWorkbook();
+    const send = (dryRun: boolean) =>
+      admin
+        .post('/api/import/excel')
+        .field('fallbackDate', '2026-11-01')
+        .field('ownerName', 'Nhất')
+        .field('dryRun', String(dryRun))
+        .attach('file', file, 'hoa-hong.xlsx');
+
+    const preview = (await send(true).expect(200)).body;
+    expect(preview).toMatchObject({ dryRun: true, okCount: 3, errorCount: 1, imported: 0 });
+    expect(preview.newCtvNames).toEqual(['Phong', 'Bích']);
+    const phong = preview.rows.find((r: { ctvName: string }) => r.ctvName === 'Phong');
+    expect(phong).toMatchObject({ price: 6_200_000, rateBps: 3000, bonus: 100_000, grossCommission: 1_860_000, ctvCommission: 1_240_000, received: true, transferred: true });
+    const nhat = preview.rows.find((r: { ctvName: string }) => r.ctvName === 'Nhất');
+    expect(nhat).toMatchObject({ ctvCommission: 0, viewDate: '2026-11-01', viewDateGuessed: true });
+    expect(preview.rows.find((r: { row: number }) => r.row === 6).message).toContain('giá');
+
+    const done = (await send(false).expect(200)).body;
+    expect(done).toMatchObject({ imported: 3, payoutsCreated: 1 });
+    const again = (await send(false).expect(200)).body;
+    expect(again).toMatchObject({ imported: 0, duplicateCount: 3 });
+
+    const ctvs = (await admin.get('/api/ctvs').expect(200)).body as Array<{ name: string; isOwner: boolean }>;
+    expect(ctvs.filter((c) => c.isOwner).map((c) => c.name)).toEqual(['Nhất']);
+  });
+});
