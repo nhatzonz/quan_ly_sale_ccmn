@@ -1,4 +1,4 @@
-import { CrownFilled, FileExcelOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons'
+import { CrownFilled, PlusOutlined, RightOutlined } from '@ant-design/icons'
 import { Alert, Button, Card, Empty, List, Skeleton, Table, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import dayjs from 'dayjs'
@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router'
 import { formatVND, type CtvReportRow } from '@ccmn/shared'
 import { useDashboard } from '../../api/business'
 import { downloadFile } from '../../api/client'
+import { ExcelIcon } from '../../components/ExcelIcon'
 import { useMonthParam } from '../../components/MonthPicker'
 import { MonthSwitcher } from '../../components/MonthSwitcher'
 import { HeaderPortal } from '../../layouts/HeaderSlot'
@@ -40,18 +41,18 @@ export function DashboardPage() {
   const tiles: Array<{ title: string; value: string; tone: Tone; to?: string }> = t
     ? [
         { title: 'Đã chốt', value: String(t.closed), tone: 'plain', to: phong },
-        { title: 'Tổng HH nhận về', value: formatVND(t.grossCommission), tone: 'plain' },
-        { title: 'Đã nhận từ công ty', value: formatVND(grossReceived), tone: 'good' },
+        { title: 'Tổng nhận về', value: formatVND(t.grossCommission), tone: 'plain' },
+        { title: 'Nhận từ cty', value: formatVND(grossReceived), tone: 'good' },
         {
-          title: 'Chưa nhận từ công ty',
+          title: 'Chưa nhận',
           value: formatVND(t.grossCommission - grossReceived),
           tone: 'warn',
           to: `${phong}&tien-do=CHO_NHAN_HH`,
         },
-        { title: 'HH phải trả CTV', value: formatVND(t.ctvCommission), tone: 'plain' },
-        { title: 'Thưởng phải trả CTV', value: formatVND(t.bonus), tone: 'plain' },
+        { title: 'Phải trả CTV', value: formatVND(t.ctvCommission), tone: 'plain' },
+        { title: 'Tổng thưởng CTV', value: formatVND(t.bonus), tone: 'plain' },
         { title: 'Đã trả CTV', value: formatVND(t.paid), tone: 'good' },
-        { title: 'Còn nợ CTV', value: formatVND(t.owed), tone: 'warn', to: '/admin/thanh-toan' },
+        { title: 'Nợ CTV', value: formatVND(t.owed), tone: 'warn', to: '/admin/thanh-toan' },
         { title: 'Tổng phải trả CTV', value: formatVND(t.ctvTotal), tone: 'plain' },
         { title: 'Lãi của tôi', value: formatVND(t.profit), tone: 'good' },
         { title: 'Lãi đã nhận', value: formatVND(t.profitReceived), tone: 'good' },
@@ -153,14 +154,14 @@ export function DashboardPage() {
             <Button
               shape="circle"
               className="header-filter"
-              icon={<FileExcelOutlined />}
+              icon={<ExcelIcon />}
               aria-label="Xuất tổng hợp"
               onClick={exportSummary}
             />
           ) : (
             <>
               <span style={{ flex: 1 }} />
-              <Button icon={<FileExcelOutlined />} onClick={exportSummary}>
+              <Button icon={<ExcelIcon />} onClick={exportSummary}>
                 Xuất tổng hợp
               </Button>
               <Button

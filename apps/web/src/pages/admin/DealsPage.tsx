@@ -6,7 +6,6 @@ import {
   CopyOutlined,
   DeleteOutlined,
   DownOutlined,
-  FileExcelOutlined,
   FilterOutlined,
   MoreOutlined,
   PlusOutlined,
@@ -54,6 +53,7 @@ import {
   type DealFilter,
 } from '../../api/business'
 import { downloadFile } from '../../api/client'
+import { ExcelIcon } from '../../components/ExcelIcon'
 import { RoomForm, StageSteps, StageTag } from '../../components/DealStage'
 import { MonthGrid } from '../../components/MonthGrid'
 import { MonthPicker, useMonthParam } from '../../components/MonthPicker'
@@ -519,7 +519,7 @@ export function DealsPage() {
               <MonthPicker value={month} onChange={setMonth} />
               {ctvSelect}
               <Tooltip title="Xuất Excel">
-                <Button icon={<FileExcelOutlined />} aria-label="Xuất Excel" onClick={exportExcel} />
+                <Button icon={<ExcelIcon />} aria-label="Xuất Excel" onClick={exportExcel} />
               </Tooltip>
               <Button type="primary" icon={<PlusOutlined />} onClick={() => openDeal(null)}>
                 Thêm phòng
@@ -560,7 +560,7 @@ export function DealsPage() {
               <div className="filter-sheet-label">CTV</div>
               {ctvSelect}
               <div className="filter-sheet-actions">
-                <Button size="large" icon={<FileExcelOutlined />} onClick={exportExcel}>
+                <Button size="large" icon={<ExcelIcon />} onClick={exportExcel}>
                   Excel
                 </Button>
                 <Button size="large" type="primary" onClick={() => setFilterOpen(false)}>
