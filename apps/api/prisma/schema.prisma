@@ -40,6 +40,7 @@ model User {
   tempPasswordEnc    String?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
+  viewings           Viewing[]
 }
 
 /// Cộng tác viên
@@ -106,7 +107,10 @@ model Deal {
   /// Đợt thanh toán cho CTV. null = chưa trả
   payoutId             Int?
   payout               Payout?   @relation(fields: [payoutId], references: [id])
+  /// Ghi chú CTV của phòng đọc được (theo quyền showNote)
   note                 String?
+  /// Ghi chú nội bộ: chỉ admin thấy, không bao giờ trả về cho CTV
+  internalNote         String?
   searchText           String    @default("")
   createdById          Int?
   createdAt            DateTime  @default(now())
@@ -175,6 +179,22 @@ model CompanyBonus {
   @@index([receivedAt])
 }
 
+/// Khách hẹn xem phòng: sổ ghi nhớ riêng của từng tài khoản, không liên quan tới phòng, tiền hay báo cáo
+model Viewing {
+  id         Int      @id @default(autoincrement())
+  /// Người ghi. Chỉ người này đọc, sửa, xoá được
+  userId     Int
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rawMessage String
+  note       String?
+  /// Ngày xem đọc từ tin nhắn (00:00 UTC), không có thì là ngày ghi
+  viewDate   DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([userId, viewDate])
+}
+
 /// Quyền xem của CTV. ctvId = null là mẫu mặc định áp cho mọi CTV
 model ViewPolicy {
   id                Int       @id @default(autoincrement())
@@ -191,7 +211,7 @@ model ViewPolicy {
   showBonus         Boolean   @default(true)
   showPaymentStatus Boolean   @default(true)
   showPayoutHistory Boolean   @default(true)
-  showNote          Boolean   @default(false)
+  showNote          Boolean   @default(true)
   /// Trạng thái được xem, ngăn cách bằng dấu phẩy, ví dụ "DA_CHOT,BO_COC"
   visibleStatuses   String    @default("DA_CHOT,BO_COC")
   /// Chỉ xem phòng có ngày xem từ ngày này. null = không giới hạn

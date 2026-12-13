@@ -106,12 +106,22 @@ export const dealCreateSchema = z.object({
   bonus: money.optional(),
   /** Ngày thu HH từ chủ nhà. null = chưa thu */
   commissionReceivedAt: dateOnly.nullish(),
+  /** CTV của phòng đọc được */
   note: optionalText(2000),
+  /** Chỉ admin thấy */
+  internalNote: optionalText(2000),
 });
 export type DealCreateInput = z.input<typeof dealCreateSchema>;
 
 export const dealUpdateSchema = dealCreateSchema.partial();
 export type DealUpdateInput = z.input<typeof dealUpdateSchema>;
+
+/** Khách hẹn xem phòng: chỉ tin nhắn và ghi chú, ngày xem server tự đọc từ tin nhắn */
+export const viewingSchema = z.object({
+  rawMessage: z.string().trim().min(1, 'Dán tin nhắn vào đây').max(5000, 'Tối đa 5000 ký tự'),
+  note: optionalText(2000),
+});
+export type ViewingInput = z.infer<typeof viewingSchema>;
 
 const yesNo = z.enum(['yes', 'no']).optional();
 

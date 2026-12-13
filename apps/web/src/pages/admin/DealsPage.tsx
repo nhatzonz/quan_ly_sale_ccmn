@@ -440,6 +440,7 @@ export function DealsPage() {
             </div>
             <div className="deal-mini-info">{info.join(' · ')}</div>
             {d.note && <div className="deal-mini-note">{d.note}</div>}
+            {d.internalNote && <div className="deal-mini-note is-internal">🔒 {d.internalNote}</div>}
             {d.status === 'DA_CHOT' && (
               <div className="deal-mini-money">
                 <span>

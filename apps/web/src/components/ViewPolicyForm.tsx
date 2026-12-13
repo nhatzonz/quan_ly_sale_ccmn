@@ -88,7 +88,7 @@ export function ViewPolicyForm({ value, onChange, disabled }: Props) {
         </Col>
       </Row>
       <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginTop: 12, marginBottom: 0 }}>
-        CTV không bao giờ thấy: HH bạn nhận về, % gốc, % trừ, lãi của bạn và phòng của CTV khác.
+        CTV không bao giờ thấy: HH bạn nhận về, % gốc, % trừ, lãi của bạn, ghi chú nội bộ và phòng của CTV khác.
         <br />
         Khi bấm vào một phòng, CTV luôn thấy nguyên form đã gửi của phòng đó, gồm cả SĐT khách.
       </Typography.Paragraph>

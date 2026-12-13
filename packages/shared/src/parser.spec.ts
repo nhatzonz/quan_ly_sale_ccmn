@@ -1,4 +1,4 @@
-import { detectArea, normalizePhone, parseRoomMessage, parseViewDate } from './parser.js';
+import { detectArea, guessViewingDate, normalizePhone, parseRoomMessage, parseViewDate } from './parser.js';
 
 /**
  * Mẫu tin nhắn lấy theo định dạng thật trong file Excel tháng 11/2026.
@@ -154,5 +154,20 @@ describe('detectArea và normalizePhone', () => {
     expect(normalizePhone('090 000 0001')).toBe('0900000001');
     expect(normalizePhone('84900000001')).toBe('0900000001');
     expect(normalizePhone('12345')).toBeNull();
+  });
+});
+
+describe('guessViewingDate', () => {
+  // 13/12/2026 lúc 20h giờ Việt Nam
+  const now = new Date('2026-12-13T13:00:00Z');
+  it.each([
+    ['Thời gian xem: 2r chiều 15/12', '2026-12-15'],
+    ['Thời gian xem: 9h sáng 2/1', '2027-01-02'],
+    ['Thời gian xem: 16h30 nay', '2026-12-13'],
+    ['Thời gian xem: 9h sáng mai', '2026-12-14'],
+    ['Địa chỉ: 34/2 Hoàng Mai\nGiá: 4tr', '2026-12-13'],
+    ['khách tên Mai hẹn 3h', '2026-12-13'],
+  ])('%s', (text, expected) => {
+    expect(guessViewingDate(text, now)).toBe(expected);
   });
 });

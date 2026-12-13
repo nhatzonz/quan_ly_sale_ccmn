@@ -123,7 +123,12 @@ describe('Phòng, thanh toán, báo cáo, cổng CTV, nhập Excel (e2e)', () =>
     await admin.patch(`/api/deals/${deal.id}`).send({ price: 7_000_000 }).expect(409);
     await admin.patch(`/api/deals/${deal.id}`).send({ status: 'BO_COC' }).expect(409);
     await admin.delete(`/api/deals/${deal.id}`).expect(409);
-    await admin.patch(`/api/deals/${deal.id}`).send({ note: 'lộc nhất 100k' }).expect(200);
+    await admin.patch(`/api/deals/${deal.id}`).send({ note: 'lộc nhất 100k', internalNote: 'Khách khó tính' }).expect(200);
+    // Sửa trường khác không làm mất ghi chú nội bộ; admin tìm được theo ghi chú nội bộ
+    const noted = (await admin.patch(`/api/deals/${deal.id}`).send({ customerName: 'Lan' }).expect(200)).body;
+    expect(noted).toMatchObject({ note: 'lộc nhất 100k', internalNote: 'Khách khó tính' });
+    const found = (await admin.get('/api/deals').query({ search: 'kho tinh' }).expect(200)).body;
+    expect(found.items.map((d: { id: number }) => d.id)).toEqual([deal.id]);
 
     // Dashboard tháng 11
     const dash = (await admin.get('/api/reports/dashboard?month=2026-11').expect(200)).body;
@@ -162,9 +167,11 @@ describe('Phòng, thanh toán, báo cáo, cổng CTV, nhập Excel (e2e)', () =>
     const view = (await ctv.get('/api/me/overview?month=2026-11').expect(200)).body;
     expect(view.summary).toMatchObject({ dealCount: 2, closedCount: 1, depositLostCount: 1, ctvTotal: 1_960_000, paid: 1_960_000, unpaid: 0, unpaidAllTime: 0 });
     const seen = view.deals.find((d: { id: number }) => d.id === deal.id);
-    expect(seen).toMatchObject({ ctvCommission: 1_860_000, bonus: 100_000, paid: true, paidAt: '2026-11-30' });
+    expect(seen).toMatchObject({ ctvCommission: 1_860_000, bonus: 100_000, paid: true, paidAt: '2026-11-30', note: 'lộc nhất 100k' });
+    // Ghi chú nội bộ không được lọt ra ở bất kỳ đâu trong dữ liệu CTV nhận
+    expect(JSON.stringify(view)).not.toContain('Khách khó tính');
     expect(seen.form).toBe('Địa chỉ: Số 34 ngõ 146 Phan Kế Bính');
-    for (const secret of ['grossCommission', 'profit', 'rateBps', 'deductionBps', 'customerPhone', 'rawMessage', 'note']) {
+    for (const secret of ['grossCommission', 'profit', 'rateBps', 'deductionBps', 'customerPhone', 'rawMessage', 'internalNote']) {
       expect(seen).not.toHaveProperty(secret);
     }
     expect(view.deals.some((d: { id: number }) => d.id === ownerDeal.id)).toBe(false);
@@ -177,11 +184,12 @@ describe('Phòng, thanh toán, báo cáo, cổng CTV, nhập Excel (e2e)', () =>
     expect(policy.custom).toBe(false);
     await admin
       .put(`/api/ctvs/${sinh.id}/view-policy`)
-      .send({ ...policy.policy, showCtvCommission: false, showCustomerPhone: true })
+      .send({ ...policy.policy, showCtvCommission: false, showCustomerPhone: true, showNote: false })
       .expect(200);
     const view2 = (await ctv.get('/api/me/overview?month=2026-11').expect(200)).body;
     const seen2 = view2.deals.find((d: { id: number }) => d.id === deal.id);
     expect(seen2).not.toHaveProperty('ctvCommission');
+    expect(seen2).not.toHaveProperty('note');
     expect(seen2).toMatchObject({ customerPhone: '0900000001', bonus: 100_000, ctvTotal: 100_000 });
     expect(view2.summary).not.toHaveProperty('ctvCommission');
     // Xem như CTV từ phía admin ra đúng dữ liệu CTV thấy
@@ -264,6 +272,26 @@ describe('Phòng, thanh toán, báo cáo, cổng CTV, nhập Excel (e2e)', () =>
     expect(JSON.stringify((await ctv.get('/api/me/overview?month=2026-11').expect(200)).body)).not.toContain('doanh số');
     await admin.delete(`/api/company-bonuses/${coBonus.id}`).expect(204);
     await admin.delete(`/api/company-bonuses/${coBonus.id}`).expect(404);
+
+    // Khách hẹn xem: ai dùng của người đấy (admin cũng không thấy của CTV), không đụng tới phòng và báo cáo
+    const calm = (await admin.get('/api/reports/dashboard?month=2026-11').expect(200)).body;
+    await request(app.getHttpServer()).get('/api/viewings').expect(401);
+    await ctv.post('/api/viewings').send({ rawMessage: '  ' }).expect(400);
+    const viewing = (
+      await ctv.post('/api/viewings').send({ rawMessage: 'Địa chỉ: 12 Láng\nThời gian xem: 3h chiều 20/11/2026', note: 'Gọi trước' }).expect(201)
+    ).body;
+    expect(viewing).toEqual({ id: viewing.id, rawMessage: 'Địa chỉ: 12 Láng\nThời gian xem: 3h chiều 20/11/2026', note: 'Gọi trước', viewDate: '2026-11-20' });
+    const mine = (await admin.post('/api/viewings').send({ rawMessage: 'Khách của admin' }).expect(201)).body;
+    expect((await ctv.get('/api/viewings').expect(200)).body).toEqual([viewing]);
+    expect((await admin.get('/api/viewings').expect(200)).body).toEqual([mine]);
+    await admin.put(`/api/viewings/${viewing.id}`).send({ rawMessage: 'x' }).expect(404);
+    await admin.delete(`/api/viewings/${viewing.id}`).expect(404);
+    await ctv.delete(`/api/viewings/${mine.id}`).expect(404);
+    const moved = (await ctv.put(`/api/viewings/${viewing.id}`).send({ rawMessage: 'Thời gian xem: 21/11/2026' }).expect(200)).body;
+    expect(moved).toMatchObject({ note: null, viewDate: '2026-11-21' });
+    expect((await admin.get('/api/reports/dashboard?month=2026-11').expect(200)).body).toEqual(calm);
+    await ctv.delete(`/api/viewings/${viewing.id}`).expect(204);
+    expect((await ctv.get('/api/viewings').expect(200)).body).toEqual([]);
 
     // Huỷ đợt thanh toán: phòng trở lại chưa trả
     await admin.delete(`/api/payouts/${payout.id}`).expect(204);

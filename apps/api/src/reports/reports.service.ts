@@ -149,6 +149,7 @@ export class ReportsService {
       { header: 'Ngày nhận HH', key: 'received', width: 12 },
       { header: 'Ngày trả CTV', key: 'paid', width: 12 },
       { header: 'Ghi chú', key: 'note', width: 30 },
+      { header: 'Ghi chú nội bộ', key: 'internalNote', width: 30 },
     ];
     for (const d of deals) {
       ws.addRow({
@@ -172,6 +173,7 @@ export class ReportsService {
         received: d.commissionReceivedAt ? formatDate(d.commissionReceivedAt) : '',
         paid: d.payout ? formatDate(d.payout.paidAt) : '',
         note: d.note,
+        internalNote: d.internalNote,
       });
     }
     const total = ws.addRow({

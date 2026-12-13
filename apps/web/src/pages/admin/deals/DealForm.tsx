@@ -5,7 +5,7 @@ import {
   CheckOutlined,
   CrownFilled,
   DownOutlined,
-  SnippetsOutlined,
+  LockOutlined,
   UpOutlined,
   WarningOutlined,
 } from '@ant-design/icons'
@@ -23,7 +23,6 @@ import {
   Modal,
   Row,
   Select,
-  Tooltip,
   Typography,
 } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
@@ -42,6 +41,7 @@ import {
 import { useCtvs, useSettings } from '../../../api/hooks'
 import { useCreateDeal, useCreatePayout, useDuplicateDeals, useUpdateDeal } from '../../../api/business'
 import { MoneyInput } from '../../../components/MoneyInput'
+import { PasteButton } from '../../../components/PasteButton'
 import { PercentInput } from '../../../components/PercentInput'
 import { STATUS_OPTIONS, StatusTag } from '../../../components/StatusTag'
 import { applyServerErrors, errorMessage } from '../../../utils/form'
@@ -81,6 +81,7 @@ interface FormValues {
   transferred?: boolean
   transferredAt?: Dayjs | null
   note?: string | null
+  internalNote?: string | null
 }
 
 interface Props {
@@ -165,8 +166,6 @@ export function DealForm({ deal, defaultCtvId, onClose }: Props) {
   const addMoreRef = useRef(false)
   const paid = !!deal?.payout
   const isMobile = useIsMobile()
-  // Đọc bộ nhớ tạm chỉ chạy trên HTTPS hoặc localhost
-  const canReadClipboard = typeof navigator !== 'undefined' && !!navigator.clipboard?.readText && window.isSecureContext
 
   const values = Form.useWatch([], form) as FormValues | undefined
   const ctv = ctvs.find((c) => c.id === values?.ctvId) ?? null
@@ -270,6 +269,7 @@ export function DealForm({ deal, defaultCtvId, onClose }: Props) {
       bonus: v.bonus ?? 0,
       commissionReceivedAt: v.received ? (v.commissionReceivedAt ?? dayjs()).format('YYYY-MM-DD') : null,
       note: v.note,
+      internalNote: v.internalNote,
     }
     const onError = (error: unknown) => {
       if (!applyServerErrors(form, error)) message.error(errorMessage(error))
@@ -385,24 +385,13 @@ export function DealForm({ deal, defaultCtvId, onClose }: Props) {
 
           <div className="field-head">
             <span>Tin nhắn CTV gửi</span>
-            {!deal && canReadClipboard && (
-              <Tooltip title="Dán tin nhắn vừa sao chép">
-                <Button
-                  type="text"
-                  aria-label="Dán tin nhắn vừa sao chép"
-                  icon={<SnippetsOutlined style={{ fontSize: 18, color: '#258255' }} />}
-                  onClick={async () => {
-                    try {
-                      const text = await navigator.clipboard.readText()
-                      if (!text.trim()) return message.info('Bộ nhớ tạm đang trống')
-                      form.setFieldValue('rawMessage', text)
-                      onMessage(text)
-                    } catch {
-                      message.info('Trình duyệt không cho đọc bộ nhớ tạm, hãy nhấn giữ ô bên dưới rồi chọn Dán')
-                    }
-                  }}
-                />
-              </Tooltip>
+            {!deal && (
+              <PasteButton
+                onPaste={(text) => {
+                  form.setFieldValue('rawMessage', text)
+                  onMessage(text)
+                }}
+              />
             )}
           </div>
           <Form.Item name="rawMessage">
@@ -679,11 +668,22 @@ export function DealForm({ deal, defaultCtvId, onClose }: Props) {
             </div>
           )}
 
-          <Form.Item name="note" label="Ghi chú">
+          <Form.Item name="note" label="Ghi chú" extra="CTV của phòng này đọc được">
             <Input.TextArea
               autoSize={{ minRows: 2, maxRows: 5 }}
               placeholder="Khách fix 200k, lộc 100k... (không tự trừ tiền)"
             />
+          </Form.Item>
+          <Form.Item
+            name="internalNote"
+            label={
+              <span>
+                <LockOutlined /> Ghi chú nội bộ
+              </span>
+            }
+            extra="Chỉ bạn thấy, CTV không thấy"
+          >
+            <Input.TextArea autoSize={{ minRows: 2, maxRows: 5 }} placeholder="Ghi riêng cho bạn" />
           </Form.Item>
           <Form.Item name="priceText" hidden>
             <Input />

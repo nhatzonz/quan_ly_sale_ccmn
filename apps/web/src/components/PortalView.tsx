@@ -2,7 +2,16 @@ import { type ReactNode, useRef, useState } from 'react'
 import { GiftOutlined, SearchOutlined } from '@ant-design/icons'
 import { App, Button, Card, Drawer, Empty, Input, List, Modal, Skeleton, Tag, Typography } from 'antd'
 import dayjs from 'dayjs'
-import { formatMonthVN, formatVND, type PortalDealDto, type PortalExtraBonusDto, type PortalOverviewDto } from '@ccmn/shared'
+import {
+  formatMonthVN,
+  formatVND,
+  normalizePhone,
+  parseRoomMessage,
+  type PortalDealDto,
+  type PortalExtraBonusDto,
+  type PortalOverviewDto,
+} from '@ccmn/shared'
+import { ContactButtons } from './ContactButtons'
 import { formatPercent } from './PercentInput'
 import { SumCard, type SumGroup } from './SumCard'
 import { copyText } from '../utils/form'
@@ -77,6 +86,7 @@ function DealRow({ deal, onOpen }: { deal: PortalDealDto; onOpen: () => void }) 
         <span className="m-sub">{info.join(' · ')}</span>
         {/* Ghi rõ cách cộng khi có thưởng */}
         {deal.status === 'DA_CHOT' && !!deal.bonus && <span className="m-sub">{moneyParts(deal)}</span>}
+        {deal.note && <span className="portal-row-note">Ghi chú: {deal.note}</span>}
       </span>
       <span className="portal-row-side">
         {deal.status === 'DA_CHOT' && deal.ctvTotal !== undefined && (
@@ -175,6 +185,8 @@ function CopyButton({ text }: { text: string }) {
 /** Chi tiết một phòng: nguyên form đã gửi (kèm nút sao chép), trạng thái, hoa hồng và thưởng */
 function DealDetail({ deal }: { deal: PortalDealDto }) {
   const stage = ctvStage(deal)
+  // Admin không cho xem ô SĐT thì lấy số trong chính form CTV đã gửi
+  const phone = normalizePhone(deal.customerPhone ?? '') ?? parseRoomMessage(deal.form ?? '').customerPhones[0]
   return (
     <div>
       {deal.form ? (
@@ -202,6 +214,12 @@ function DealDetail({ deal }: { deal: PortalDealDto }) {
             </Line>
           )}
         </>
+      )}
+      {phone && (
+        <div className="portal-detail-line is-contact">
+          <span>Liên hệ khách</span>
+          <ContactButtons phone={phone} />
+        </div>
       )}
       {deal.note && <Line label="Ghi chú">{deal.note}</Line>}
       <Line label="Trạng thái">

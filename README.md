@@ -49,11 +49,31 @@ Quên mật khẩu admin: `npm run admin:reset -- <mật khẩu tạm>`.
 
 Xoá (hoặc đổi tên) `apps/api/data/app.db` rồi chạy `npm run db:deploy`. Lần chạy API đầu tiên sẽ tạo admin theo `ADMIN_USERNAME` / `ADMIN_PASSWORD`, đăng nhập lần đầu phải đổi mật khẩu.
 
+## Cập nhật trên máy đã cài
+
+**Dừng phần mềm trước** (đang chạy thì DB bị khoá, `db:deploy` báo "database is locked"), rồi chạy ở thư mục gốc:
+
+```bash
+git pull
+npm install
+npm run db:generate -w @ccmn/api
+npm run db:deploy
+npm run dev
+```
+
+`app.db` nằm trên git và git không gộp được hai bản DB. Chỉ nhập liệu trên một máy tại một thời điểm: xong thì commit và push, máy kia pull về rồi mới nhập tiếp.
+
 ## Trước khi commit / push
 
 - **Dừng API** trước khi commit. SQLite chạy chế độ WAL: khi API đang chạy, dữ liệu mới có thể còn nằm trong `app.db-wal` (file này không lên git). Dừng API xong `app.db-wal` về 0 byte là đủ dữ liệu.
-- DB có SĐT khách: **để repo ở chế độ riêng tư (private)**.
+- `app.db` chứa SĐT khách và mật khẩu đã băm của các tài khoản. Repo công khai thì ai cũng tải được, nên chỉ để dữ liệu test.
 - Không đưa lên git: `.env`, `node_modules`, `dist`, Prisma client sinh tự động, file Excel (`*.xlsx`, `*.xls`), thư mục `/data/` ở gốc, `backups/`. Xem `.gitignore`.
+
+## Trước khi nhập dữ liệu khách thật
+
+1. Chuyển repo sang **riêng tư (private)**: GitHub → Settings → General → Danger Zone → Change visibility.
+2. Đổi mật khẩu admin và mọi tài khoản CTV, vì mật khẩu đã băm từng nằm trên repo công khai.
+3. Các bản `app.db` cũ vẫn còn trong lịch sử git. Chuyển sang riêng tư không thu hồi được bản người khác đã tải về.
 
 ## Lệnh hay dùng
 
@@ -71,13 +91,12 @@ Xoá (hoặc đổi tên) `apps/api/data/app.db` rồi chạy `npm run db:deploy
 | `npm start` | Chạy bản đã build: API phục vụ luôn giao diện ở cổng 3000 |
 | `npm run admin:reset -- <mật khẩu tạm>` | Đặt lại mật khẩu admin |
 
-Sau mỗi lần `git pull`: `npm install`, `npm run db:generate -w @ccmn/api`, `npm run db:deploy`.
-
 ## Chức năng
 
 | Trang | Việc |
 |---|---|
 | Phòng (trang mặc định) | Danh sách phòng theo tháng; tìm kiếm và lọc (tháng, CTV) trên header; tab theo tiến độ; thêm / sửa phòng ở trang riêng, dán tin nhắn CTV để tự điền; menu ⋮: sao chép tin gốc, khách chốt, đã nhận tiền công ty, đã chuyển tiền CTV, xoá; chọn nhiều phòng để làm hàng loạt; xuất Excel |
+| Khách hẹn xem | Sổ ghi nhớ riêng: dán tin nhắn form phòng và ghi chú, xếp theo ngày xem (hôm nay, sắp tới, đã qua), gọi hoặc nhắn Zalo cho khách, xong thì xoá. Admin và từng CTV có sổ riêng, không ai thấy của người khác, kể cả admin. Không liên quan tới phòng, tiền, báo cáo. Ngày lấy từ dòng "Thời gian xem"; không ghi ngày thì tính là hôm nay, ghi "mai" thì là ngày mai |
 | Tổng quan | 3 nhóm số liệu tháng, mỗi nhóm 3 ô: công ty trả (tổng, đã nhận, chưa nhận; kèm số phòng đã chốt), trả CTV (tổng, đã trả, còn nợ; kèm HH, thưởng phòng, thưởng ngoài), lãi (tổng, đã nhận, chưa nhận); bấm thẻ Công ty trả mở chi tiết từng phòng đã nhận hay chưa và thêm / sửa thưởng công ty; bấm thẻ Trả CTV mở báo cáo chi tiết: hoa hồng, thưởng phòng, thưởng ngoài, tổng phải trả, đã trả, còn nợ theo từng CTV và từng khoản; thêm / sửa thưởng ngoài ở báo cáo này; số liệu theo CTV (đã chốt, tổng nhận về, HH, thưởng, đã trả, còn nợ); xuất Excel tổng hợp |
 | Trả tiền CTV | CTV đang được nợ bao nhiêu, trả được ngay bao nhiêu (công ty đã trả); chọn phòng và thưởng ngoài để trả (mặc định chỉ phòng đã nhận HH và thưởng ngoài); mã VietQR; tin đối soát; lịch sử và huỷ đợt trả |
 | Thưởng CTV, Thưởng công ty | Danh sách khoản thưởng của tháng, tổng, đã chuyển / nhận hay chưa; thêm, sửa, xoá. Điện thoại: trong mục "Thêm" |
@@ -85,11 +104,11 @@ Sau mỗi lần `git pull`: `npm install`, `npm run db:generate -w @ccmn/api`, `
 | Cộng tác viên | Thêm / sửa ở trang riêng; tạo tài khoản; tài khoản chưa đổi mật khẩu lần đầu hiện mật khẩu tạm để gửi lại; quyền xem riêng; "Xem như CTV" |
 | Nhập Excel cũ | Xem trước rồi mới ghi; nhập lại cùng file không bị trùng |
 | Cài đặt | % trừ mặc định, quyền xem mặc định của CTV |
-| Trang CTV (điện thoại) | Theo tháng: tổng được nhận, đã nhận, chưa nhận; bấm vào khối tiền để xem ngày nào nhận tiền phòng nào, hoa hồng và thưởng bao nhiêu; từng phòng kèm tiền và đã nhận hay chưa, bấm để xem nguyên form đã gửi (có nút sao chép), trạng thái, hoa hồng và thưởng; lịch sử nhận tiền. Chỉ phòng và tiền của chính mình, chỉ những phần admin cho xem |
+| Trang CTV (điện thoại) | Theo tháng: tổng được nhận, đã nhận, chưa nhận; bấm vào khối tiền để xem ngày nào nhận tiền phòng nào, hoa hồng và thưởng bao nhiêu; từng phòng kèm tiền và đã nhận hay chưa, bấm để xem nguyên form đã gửi (có nút sao chép), gọi hoặc nhắn Zalo cho khách, ghi chú, trạng thái, hoa hồng và thưởng; lịch sử nhận tiền. Chỉ phòng và tiền của chính mình, chỉ những phần admin cho xem |
 
 Tháng đang xem dùng chung cho mọi trang và được nhớ trên máy (localStorage) tới khi đăng xuất. Đang xem tháng hiện tại thì sang tháng mới tự chuyển theo.
 
-Trên điện thoại: thanh điều hướng dưới cùng (Phòng, Tổng quan, Trả tiền, CTV, Thêm); đổi mật khẩu và đăng xuất nằm trong mục "Thêm".
+Trên điện thoại: thanh điều hướng dưới cùng (Phòng, Tổng quan, Khách hẹn, CTV, Thêm); Trả tiền CTV, đổi mật khẩu và đăng xuất nằm trong mục "Thêm".
 
 Phòng đã trả tiền cho CTV bị khoá: không đổi được CTV, trạng thái, tiền và không xoá được. Muốn sửa thì huỷ đợt trả ở trang Trả tiền CTV.
 
@@ -104,6 +123,7 @@ Phòng đã trả tiền cho CTV bị khoá: không đổi được CTV, trạng
 - Tháng tính theo **ngày xem phòng**.
 - Đã nhận tiền công ty: lưu ngày nhận (`commissionReceivedAt`). Đã trả CTV: phòng thuộc một đợt trả (`payoutId`).
 - "Khách fix 200k", "lộc 100k"... chỉ là ghi chú, không tự trừ.
+- Phòng có hai ghi chú: **Ghi chú** (`note`) CTV của phòng đọc được, tắt ở quyền xem "Ghi chú"; **Ghi chú nội bộ** (`internalNote`) chỉ admin thấy, không có quyền nào mở cho CTV. Cột ghi chú khi nhập Excel vào Ghi chú thường.
 
 ## Chuyển sang MySQL
 

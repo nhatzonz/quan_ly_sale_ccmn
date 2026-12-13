@@ -1,3 +1,4 @@
+import { todayDateOnly } from './dates.js';
 import { parseMoneyVN } from './money.js';
 import { removeVietnameseAccents } from './text.js';
 
@@ -198,4 +199,15 @@ export function parseRoomMessage(text: string, options: ParseRoomMessageOptions 
   if (!result.viewDate) result.missing.push('viewDate');
   if (!result.roomCode) result.missing.push('roomCode');
   return result;
+}
+
+/**
+ * Ngày khách hẹn xem, đọc từ dòng "Thời gian xem". Tin không ghi ngày thì tính từ hôm nay:
+ * "mai" = ngày mai, còn lại ("nay", chỉ ghi giờ, không có dòng thời gian) = hôm nay.
+ */
+export function guessViewingDate(text: string, now: Date = new Date()): string {
+  const { viewTimeText, viewDate } = parseRoomMessage(text, { referenceDate: now });
+  if (viewDate) return viewDate;
+  const tomorrow = /\bmai\b/.test(removeVietnameseAccents(viewTimeText ?? '').toLowerCase());
+  return todayDateOnly(tomorrow ? new Date(now.getTime() + 24 * 3600_000) : now);
 }

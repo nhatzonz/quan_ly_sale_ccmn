@@ -16,7 +16,7 @@ import { ViewPolicyService } from './view-policy.service.js';
  * Dữ liệu CTV được xem. Lọc ở server theo quyền xem:
  * trường không được phép thì không có trong dữ liệu trả về.
  * Riêng form gốc của phòng luôn trả nguyên văn vì chính CTV đã gửi form đó.
- * Không bao giờ trả HH nhận về, % gốc, % trừ, lãi của chủ nhóm, phòng của CTV khác.
+ * Không bao giờ trả HH nhận về, % gốc, % trừ, lãi của chủ nhóm, ghi chú nội bộ, phòng của CTV khác.
  */
 @Injectable()
 export class PortalService {

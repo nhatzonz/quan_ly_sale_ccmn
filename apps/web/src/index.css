@@ -95,6 +95,9 @@ body {
 }
 .bottom-nav button {
   flex: 1;
+  min-width: 0;
+  padding: 0;
+  white-space: nowrap;
   min-height: 58px;
   border: none;
   background: none;
@@ -213,6 +216,10 @@ body {
   margin-top: 2px;
   color: #ad6800;
 }
+
+/* Ghi chú nội bộ: màu khác để không nhầm với ghi chú CTV đọc được */
+.room-form-note.is-internal,
+.deal-mini-note.is-internal { color: #595959; }
 
 /* ---------- Phòng dạng thẻ gọn trên điện thoại ---------- */
 .deal-mini {
@@ -345,6 +352,7 @@ body {
 .portal-row-main { display: flex; flex-direction: column; min-width: 0; word-break: break-word; }
 .portal-row-main > b { font-size: 13.5px; font-weight: 600; line-height: 1.4; }
 .portal-row-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.portal-row-note { margin-top: 2px; font-size: 12px; color: #ad6800; }
 .portal-row.is-bonus { cursor: default; background: #f6fbf8; }
 .portal-row.is-bonus .anticon { color: #258255; }
 /* Chi tiết một phòng */
@@ -363,6 +371,7 @@ body {
 .copy-btn:focus-visible { outline: 2px solid #258255; outline-offset: 2px; }
 .copy-btn.is-done { color: #fff; background: #258255; border-color: #258255; }
 .portal-detail-line { display: flex; justify-content: space-between; gap: 16px; padding: 7px 0; }
+.portal-detail-line.is-contact { align-items: center; }
 .portal-detail-line + .portal-detail-line { border-top: 1px solid #f0f0f0; }
 .portal-detail-line > span:first-child { flex: none; color: #595959; }
 .portal-detail-line > span:last-child { text-align: right; font-weight: 500; word-break: break-word; min-width: 0; }
@@ -1021,3 +1030,59 @@ button.sum-cell:hover { background: #f3f5f8; }
 .money-row-arrow { font-size: 11px; color: #8c8c8c; transition: transform .2s; }
 .money-row-arrow.is-open { transform: rotate(90deg); }
 .money-rooms { padding: 0 12px 8px 50px; }
+
+/* ---------- Khách hẹn xem phòng ---------- */
+.viewing-tools { margin-bottom: 10px; }
+.viewing-tools .header-search { max-width: none; }
+.viewing-tools .header-search.ant-input-affix-wrapper { background: #fff; border-color: #d9d9d9; }
+.viewing-tabs { display: flex; gap: 6px; margin-bottom: 10px; overflow-x: auto; scrollbar-width: none; }
+.viewing-tabs::-webkit-scrollbar { display: none; }
+.viewing-tabs > .ant-btn { flex: none; }
+.viewing-day {
+  display: flex; justify-content: space-between; gap: 8px; margin: 0; padding: 7px 12px;
+  font-size: 13.5px; font-weight: 600; color: #0958d9; background: #f0f5ff;
+}
+.viewing-day > span { font-size: 12px; font-weight: 400; color: #595959; }
+.viewing-day.is-today { color: #237804; background: #e8f4ed; }
+.viewing-day.is-past { color: #595959; background: #f5f5f5; }
+.viewing-row { display: flex; align-items: center; gap: 4px; padding-right: 12px; }
+.viewing-row + .viewing-row { border-top: 1px solid #e5e7eb; }
+.viewing-row:hover { background: #f6fbf8; }
+.viewing-main {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 9px 8px 9px 12px;
+  font: inherit; font-size: 13.5px; line-height: 1.45; text-align: left; color: inherit;
+  word-break: break-word; background: none; border: none; cursor: pointer;
+}
+.viewing-main:focus-visible { outline: 2px solid #258255; outline-offset: -2px; }
+.viewing-main > b { font-weight: 600; }
+.viewing-time { color: #1f1f1f; }
+.viewing-note { white-space: pre-wrap; color: #ad6800; }
+/* Tin không đúng mẫu: hiện nguyên văn, tối đa 5 dòng, bấm vào để xem đủ */
+.viewing-raw {
+  display: -webkit-box; overflow: hidden; white-space: pre-wrap;
+  -webkit-box-orient: vertical; -webkit-line-clamp: 5;
+}
+.contact-btns { flex: none; display: flex; gap: 8px; }
+/* Nút gọi, Zalo: ô vuông đặc màu */
+.contact-btn {
+  display: grid; place-items: center; width: 36px; height: 36px; border-radius: 3px;
+  font-size: 17px; line-height: 1; color: #fff; background: #258255; transition: filter 0.15s;
+}
+.contact-btn.is-zalo { font-size: 12px; font-weight: 700; letter-spacing: -0.2px; background: #0068ff; }
+.contact-btn:hover { color: #fff; filter: brightness(1.1); }
+.contact-btn:active { filter: brightness(0.9); }
+.contact-btn:focus-visible { outline: 2px solid #1f1f1f; outline-offset: 2px; }
+/* Trang CTV không có thanh dưới cùng: chừa chỗ để nút tròn không che dòng cuối */
+.ctv-nav ~ .ant-layout-content .viewings { padding-bottom: 72px; }
+.ctv-nav ~ .ant-layout-content .fab { bottom: calc(20px + env(safe-area-inset-bottom)); }
+
+/* Hai mục của trang CTV */
+.ctv-nav {
+  position: sticky; top: 0; z-index: 20; display: flex; justify-content: center;
+  background: #fff; border-bottom: 1px solid #d9d9d9;
+}
+.ctv-nav a {
+  flex: 1; max-width: 320px; padding: 11px 8px; text-align: center; color: #595959;
+  border-bottom: 2px solid transparent;
+}
+.ctv-nav a.active { color: #258255; font-weight: 600; border-bottom-color: #258255; }

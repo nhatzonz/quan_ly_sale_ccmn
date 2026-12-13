@@ -80,9 +80,21 @@ export interface DealDto {
   payout: { id: number; paidAt: string } | null;
   /** Tiến độ: chờ chốt, chờ nhận HH, chưa trả CTV, hoàn tất... */
   stage: DealStage;
+  /** Ghi chú CTV của phòng đọc được */
   note: string | null;
+  /** Ghi chú nội bộ: chỉ admin thấy */
+  internalNote: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Khách hẹn xem phòng, ghi nhớ riêng của từng tài khoản */
+export interface ViewingDto {
+  id: number;
+  rawMessage: string;
+  note: string | null;
+  /** yyyy-MM-dd, đọc từ tin nhắn */
+  viewDate: string;
 }
 
 /** Tổng tiền của danh sách phòng đang lọc */

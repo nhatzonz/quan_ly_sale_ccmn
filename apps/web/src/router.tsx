@@ -40,6 +40,10 @@ export const router = createBrowserRouter([
           },
           { path: 'phong', lazy: async () => ({ Component: (await import('./pages/admin/DealsPage')).DealsPage }) },
           {
+            path: 'khach-hen',
+            lazy: async () => ({ Component: (await import('./pages/ViewingsPage')).AdminViewingsPage }),
+          },
+          {
             path: 'phong/them',
             lazy: async () => ({ Component: (await import('./pages/admin/DealFormPage')).DealFormPage }),
           },
@@ -92,6 +96,10 @@ export const router = createBrowserRouter([
         ),
         children: [
           { index: true, lazy: async () => ({ Component: (await import('./pages/ctv/CtvHomePage')).CtvHomePage }) },
+          {
+            path: 'khach-hen',
+            lazy: async () => ({ Component: (await import('./pages/ViewingsPage')).CtvViewingsPage }),
+          },
         ],
       },
     ],

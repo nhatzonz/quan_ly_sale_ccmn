@@ -2,6 +2,7 @@ import { useState } from 'react'
 import {
   AppstoreOutlined,
   ArrowLeftOutlined,
+  CalendarOutlined,
   DashboardOutlined,
   FileExcelOutlined,
   GiftOutlined,
@@ -25,6 +26,7 @@ import { UserMenu } from './UserMenu'
 
 const MENU = [
   { key: '/admin/phong', icon: <HomeOutlined />, label: 'Phòng', short: 'Phòng' },
+  { key: '/admin/khach-hen', icon: <CalendarOutlined />, label: 'Khách hẹn xem', short: 'Khách hẹn' },
   { key: '/admin/tong-quan', icon: <DashboardOutlined />, label: 'Tổng quan', short: 'Tổng quan' },
   { key: '/admin/thanh-toan', icon: <WalletOutlined />, label: 'Trả tiền CTV', short: 'Trả tiền' },
   { key: '/admin/thuong-ctv', icon: <GiftOutlined />, label: 'Thưởng CTV', short: 'Thưởng CTV' },
@@ -35,12 +37,13 @@ const MENU = [
   { key: '/admin/cai-dat', icon: <SettingOutlined />, label: 'Cài đặt', short: 'Cài đặt' },
 ]
 
-/** 4 mục chính nằm trên thanh dưới cùng của điện thoại, còn lại vào mục "Thêm" */
-const BOTTOM_KEYS = ['/admin/phong', '/admin/tong-quan', '/admin/thanh-toan', '/admin/ctv']
+/** 4 mục chính nằm trên thanh dưới cùng của điện thoại theo đúng thứ tự này, còn lại vào mục "Thêm" */
+const BOTTOM_KEYS = ['/admin/phong', '/admin/tong-quan', '/admin/khach-hen', '/admin/ctv']
 
 /** Trang xem thông tin: trên điện thoại các khối nội dung chạm hai mép màn hình. Trang nhập liệu giữ dạng thẻ */
 const FULL_WIDTH_PAGES = [
   '/admin/phong',
+  '/admin/khach-hen',
   '/admin/tong-quan',
   '/admin/tong-quan/cong-ty',
   '/admin/tong-quan/tra-ctv',
@@ -65,7 +68,7 @@ function BottomNav({ selected }: { selected?: string }) {
   const inMore = !!selected && !BOTTOM_KEYS.includes(selected)
 
   const items = [
-    ...MENU.filter((m) => BOTTOM_KEYS.includes(m.key)).map((m) => ({
+    ...BOTTOM_KEYS.map((key) => MENU.find((m) => m.key === key)!).map((m) => ({
       ...m,
       active: m.key === selected,
       onClick: () => navigate(m.key),
@@ -148,9 +151,9 @@ export function AdminLayout() {
   const subTitle = subPageTitle(location.pathname)
   // Chỗ trên header cho trang con đặt tìm kiếm, bộ lọc (trang Phòng)
   const [slot, setSlot] = useState<HTMLDivElement | null>(null)
-  const hasToolbar = ['/admin/phong', '/admin/tong-quan', '/admin/thanh-toan'].includes(location.pathname)
-  // Trang Phòng cần chỗ cho ô tìm kiếm nên bỏ logo; trang có thanh công cụ khác chỉ giữ icon logo
-  const showLogo = location.pathname !== '/admin/phong'
+  const hasToolbar = ['/admin/phong', '/admin/khach-hen', '/admin/tong-quan', '/admin/thanh-toan'].includes(location.pathname)
+  // Trang Phòng, Khách hẹn cần chỗ cho ô tìm kiếm nên bỏ logo; trang có thanh công cụ khác chỉ giữ icon logo
+  const showLogo = !['/admin/phong', '/admin/khach-hen'].includes(location.pathname)
   /** Quay lại trang trước, không có thì về trang danh sách (giữ tháng đang xem) */
   const goBack = () => {
     if ((window.history.state?.idx ?? 0) > 0) return navigate(-1)

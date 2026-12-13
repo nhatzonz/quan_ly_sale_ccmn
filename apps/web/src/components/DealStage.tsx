@@ -107,6 +107,7 @@ export function RoomForm({ deal, onOpen }: { deal: DealDto; onOpen?: () => void 
         </div>
       ))}
       {deal.note && <div className="room-form-note">📝 {deal.note}</div>}
+      {deal.internalNote && <div className="room-form-note is-internal">🔒 {deal.internalNote}</div>}
     </div>
   )
 }

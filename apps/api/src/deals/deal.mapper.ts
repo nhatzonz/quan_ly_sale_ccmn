@@ -44,6 +44,7 @@ export function toDealDto(d: DealWithRelations): DealDto {
       ctvTotal: d.ctvTotal,
     }),
     note: d.note,
+    internalNote: d.internalNote,
     createdAt: d.createdAt.toISOString(),
     updatedAt: d.updatedAt.toISOString(),
   };
@@ -74,6 +75,7 @@ export function buildDealSearchText(d: {
   customerPhonesExtra?: string | null;
   customerName?: string | null;
   note?: string | null;
+  internalNote?: string | null;
   ctvName?: string | null;
 }): string {
   return normalizeSearchText(
@@ -84,6 +86,7 @@ export function buildDealSearchText(d: {
     d.customerPhonesExtra,
     d.customerName,
     d.note,
+    d.internalNote,
     d.ctvName,
   );
 }
