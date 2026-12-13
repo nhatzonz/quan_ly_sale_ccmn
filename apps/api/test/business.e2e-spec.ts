@@ -53,6 +53,7 @@ describe('Phòng, thanh toán, báo cáo, cổng CTV, nhập Excel (e2e)', () =>
           bonus: 100_000,
           viewDate: '2026-11-21',
           customerPhone: '090 000 0001',
+          rawMessage: 'Địa chỉ: Số 34 ngõ 146 Phan Kế Bính',
         })
         .expect(201)
     ).body;
@@ -138,6 +139,16 @@ describe('Phòng, thanh toán, báo cáo, cổng CTV, nhập Excel (e2e)', () =>
       depositLost: 1,
     });
 
+    // Lịch sử tiền: theo ngày nhận / ngày trả, mới nhất lên đầu
+    const money = (await admin.get('/api/reports/money-history?month=2026-11').expect(200)).body;
+    expect(money).toMatchObject({ received: 2_480_000, paid: 1_960_000 });
+    expect(money.items).toEqual([
+      expect.objectContaining({ type: 'PAID', id: payout.id, date: '2026-11-30', amount: 1_960_000, ctvName: 'Sinh' }),
+      expect.objectContaining({ type: 'RECEIVED', id: deal.id, date: '2026-11-25', amount: 2_480_000 }),
+    ]);
+    expect(money.items[0].deals).toEqual([expect.objectContaining({ id: deal.id, amount: 1_960_000 })]);
+    expect((await admin.get('/api/reports/money-history?month=2026-12').expect(200)).body.items).toEqual([]);
+
     // Xuất Excel
     const xlsx = await admin.get('/api/reports/export/deals?month=2026-11').buffer(true).expect(200);
     expect(xlsx.headers['content-type']).toContain('spreadsheetml');
@@ -152,11 +163,13 @@ describe('Phòng, thanh toán, báo cáo, cổng CTV, nhập Excel (e2e)', () =>
     expect(view.summary).toMatchObject({ dealCount: 2, closedCount: 1, depositLostCount: 1, ctvTotal: 1_960_000, paid: 1_960_000, unpaid: 0, unpaidAllTime: 0 });
     const seen = view.deals.find((d: { id: number }) => d.id === deal.id);
     expect(seen).toMatchObject({ ctvCommission: 1_860_000, bonus: 100_000, paid: true, paidAt: '2026-11-30' });
+    expect(seen.form).toBe('Địa chỉ: Số 34 ngõ 146 Phan Kế Bính');
     for (const secret of ['grossCommission', 'profit', 'rateBps', 'deductionBps', 'customerPhone', 'rawMessage', 'note']) {
       expect(seen).not.toHaveProperty(secret);
     }
     expect(view.deals.some((d: { id: number }) => d.id === ownerDeal.id)).toBe(false);
     await ctv.get('/api/deals').expect(403);
+    await ctv.get('/api/reports/money-history').expect(403);
     await ctv.get(`/api/ctvs/${owner.id}/portal-preview`).expect(403);
 
     // Admin tắt quyền xem HH cho riêng CTV này
@@ -177,6 +190,20 @@ describe('Phòng, thanh toán, báo cáo, cổng CTV, nhập Excel (e2e)', () =>
     // Huỷ đợt thanh toán: phòng trở lại chưa trả
     await admin.delete(`/api/payouts/${payout.id}`).expect(204);
     expect((await admin.get(`/api/deals/${deal.id}`).expect(200)).body.payout).toBeNull();
+    expect((await admin.get('/api/reports/money-history?month=2026-11').expect(200)).body.paid).toBe(0);
+
+    // Xoá CTV: báo cáo vẫn có dòng của CTV này, tổng phải trả khớp tổng các dòng
+    await admin.delete(`/api/ctvs/${sinh.id}`).expect(204);
+    const report = (await admin.get('/api/reports/dashboard?month=2026-11').expect(200)).body;
+    expect(report.rows.find((r: { ctvId: number }) => r.ctvId === sinh.id)).toMatchObject({
+      active: false,
+      ctvCommission: 1_860_000,
+      bonus: 100_000,
+      ctvTotal: 1_960_000,
+      paid: 0,
+      owed: 1_960_000,
+    });
+    expect(report.totals.ctvTotal).toBe(1_960_000);
   });
 
   it('nhập Excel cũ: xem trước, nhập, nhập lại không trùng', async () => {

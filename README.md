@@ -78,16 +78,17 @@ Sau mỗi lần `git pull`: `npm install`, `npm run db:generate -w @ccmn/api`, `
 | Trang | Việc |
 |---|---|
 | Phòng (trang mặc định) | Danh sách phòng theo tháng; tìm kiếm và lọc (tháng, CTV) trên header; tab theo tiến độ; thêm / sửa phòng ở trang riêng, dán tin nhắn CTV để tự điền; menu ⋮: sao chép tin gốc, khách chốt, đã nhận tiền công ty, đã chuyển tiền CTV, xoá; chọn nhiều phòng để làm hàng loạt; xuất Excel |
-| Tổng quan | 12 ô số liệu tháng: đã chốt, HH nhận về, đã nhận / chưa nhận từ công ty, HH và thưởng phải trả CTV, đã trả, còn nợ, tổng phải trả, lãi (tổng, đã nhận, chưa nhận); việc cần làm; bảng theo CTV; xuất Excel tổng hợp |
-| Trả CTV | CTV đang được nợ bao nhiêu; chọn phòng để trả (mặc định chỉ phòng đã nhận HH); mã VietQR; tin đối soát; lịch sử và huỷ đợt trả |
+| Tổng quan | 3 nhóm số liệu tháng, mỗi nhóm 3 ô: công ty trả (tổng, đã nhận, chưa nhận; kèm số phòng đã chốt), trả CTV (tổng, đã trả, còn nợ; kèm HH và thưởng), lãi (tổng, đã nhận, chưa nhận); bấm thẻ Trả CTV mở báo cáo chi tiết: hoa hồng, thưởng, tổng phải trả, đã trả, còn nợ theo từng CTV và từng phòng; số liệu theo CTV (đã chốt, tổng nhận về, HH, thưởng, đã trả, còn nợ); xuất Excel tổng hợp |
+| Trả tiền CTV | CTV đang được nợ bao nhiêu, trả được ngay bao nhiêu (công ty đã trả); chọn phòng để trả (mặc định chỉ phòng đã nhận HH); mã VietQR; tin đối soát; lịch sử và huỷ đợt trả |
+| Lịch sử tiền | Từng ngày trong tháng đã nhận hoa hồng phòng nào, đã trả CTV nào bao nhiêu; tổng nhận, tổng trả và phần còn lại. Tính theo ngày nhận / ngày trả, không theo ngày xem phòng |
 | Cộng tác viên | Thêm / sửa ở trang riêng; tạo tài khoản; tài khoản chưa đổi mật khẩu lần đầu hiện mật khẩu tạm để gửi lại; quyền xem riêng; "Xem như CTV" |
 | Nhập Excel cũ | Xem trước rồi mới ghi; nhập lại cùng file không bị trùng |
 | Cài đặt | % trừ mặc định, quyền xem mặc định của CTV |
-| Trang CTV (điện thoại) | Chỉ phòng và tiền của chính mình, chỉ những phần admin cho xem |
+| Trang CTV (điện thoại) | Theo tháng: tổng được nhận, đã nhận, chưa nhận; bấm vào khối tiền để xem ngày nào nhận tiền phòng nào, hoa hồng và thưởng bao nhiêu; từng phòng kèm tiền và đã nhận hay chưa, bấm để xem nguyên form đã gửi (có nút sao chép), trạng thái, hoa hồng và thưởng; lịch sử nhận tiền. Chỉ phòng và tiền của chính mình, chỉ những phần admin cho xem |
 
-Trên điện thoại: thanh điều hướng dưới cùng (Phòng, Tổng quan, Trả CTV, CTV, Thêm); đổi mật khẩu và đăng xuất nằm trong mục "Thêm".
+Trên điện thoại: thanh điều hướng dưới cùng (Phòng, Tổng quan, Trả tiền, CTV, Thêm); đổi mật khẩu và đăng xuất nằm trong mục "Thêm".
 
-Phòng đã trả tiền cho CTV bị khoá: không đổi được CTV, trạng thái, tiền và không xoá được. Muốn sửa thì huỷ đợt trả ở trang Trả CTV.
+Phòng đã trả tiền cho CTV bị khoá: không đổi được CTV, trạng thái, tiền và không xoá được. Muốn sửa thì huỷ đợt trả ở trang Trả tiền CTV.
 
 ## Quy tắc tính tiền
 

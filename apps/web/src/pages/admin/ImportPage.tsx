@@ -36,6 +36,12 @@ const ROW_STATUS: Record<ImportRowStatus, { color: string; label: string }> = {
   duplicate: { color: 'default', label: 'Đã có' },
 }
 
+/** Ngày 1 của tháng ghi trong tên file, ví dụ "... - T11_2026.xlsx" -> 01/11/2026. Không có thì null */
+function monthFromFileName(name: string): Dayjs | null {
+  const m = /(?:^|[^a-z0-9])T(0?[1-9]|1[0-2])[^0-9a-z](20\d{2})(?!\d)/i.exec(name)
+  return m ? dayjs(`${m[2]}-${m[1].padStart(2, '0')}-01`) : null
+}
+
 /**
  * Nhập dữ liệu từ file Excel cũ (sheet "Danh sách phòng").
  * Luôn xem trước, chỉ ghi khi bấm xác nhận. Nhập lại cùng file không bị trùng.
@@ -184,6 +190,8 @@ export function ImportPage() {
               maxCount={1}
               beforeUpload={(f) => {
                 setFile(f)
+                const month = monthFromFileName(f.name)
+                if (month) setFallbackDate(month)
                 setPreview(null)
                 return false
               }}

@@ -4,6 +4,7 @@ import {
   ArrowLeftOutlined,
   DashboardOutlined,
   FileExcelOutlined,
+  HistoryOutlined,
   HomeOutlined,
   KeyOutlined,
   LogoutOutlined,
@@ -23,7 +24,8 @@ import { UserMenu } from './UserMenu'
 const MENU = [
   { key: '/admin/phong', icon: <HomeOutlined />, label: 'Phòng', short: 'Phòng' },
   { key: '/admin/tong-quan', icon: <DashboardOutlined />, label: 'Tổng quan', short: 'Tổng quan' },
-  { key: '/admin/thanh-toan', icon: <WalletOutlined />, label: 'Trả CTV', short: 'Trả CTV' },
+  { key: '/admin/thanh-toan', icon: <WalletOutlined />, label: 'Trả tiền CTV', short: 'Trả tiền' },
+  { key: '/admin/lich-su', icon: <HistoryOutlined />, label: 'Lịch sử tiền', short: 'Lịch sử' },
   { key: '/admin/ctv', icon: <TeamOutlined />, label: 'Cộng tác viên', short: 'CTV' },
   { key: '/admin/nhap-excel', icon: <FileExcelOutlined />, label: 'Nhập Excel cũ', short: 'Nhập Excel' },
   { key: '/admin/cai-dat', icon: <SettingOutlined />, label: 'Cài đặt', short: 'Cài đặt' },
@@ -31,6 +33,16 @@ const MENU = [
 
 /** 4 mục chính nằm trên thanh dưới cùng của điện thoại, còn lại vào mục "Thêm" */
 const BOTTOM_KEYS = ['/admin/phong', '/admin/tong-quan', '/admin/thanh-toan', '/admin/ctv']
+
+/** Trang xem thông tin: trên điện thoại các khối nội dung chạm hai mép màn hình. Trang nhập liệu giữ dạng thẻ */
+const FULL_WIDTH_PAGES = [
+  '/admin/phong',
+  '/admin/tong-quan',
+  '/admin/tong-quan/tra-ctv',
+  '/admin/thanh-toan',
+  '/admin/lich-su',
+  '/admin/ctv',
+]
 
 /** Mục menu ứng với đường dẫn: khớp dài nhất */
 function selectedMenu(pathname: string): string | undefined {
@@ -103,6 +115,8 @@ function BottomNav({ selected }: { selected?: string }) {
 /** Trang con trên điện thoại: header hiện nút quay lại và tiêu đề thay cho logo. null = trang thường */
 function subPageTitle(pathname: string): string | null {
   if (pathname === '/admin/phong/them') return 'Thêm phòng'
+  if (pathname === '/admin/tong-quan/tra-ctv') return 'Báo cáo trả CTV'
+  if (pathname === '/admin/lich-su') return 'Lịch sử tiền'
   if (pathname === '/admin/ctv/them') return 'Thêm CTV'
   if (/^\/admin\/ctv\/\d+$/.test(pathname)) return 'Sửa CTV'
   const m = /^\/admin\/phong\/(\d+)$/.exec(pathname)
@@ -124,7 +138,7 @@ export function AdminLayout() {
   const subTitle = subPageTitle(location.pathname)
   // Chỗ trên header cho trang con đặt tìm kiếm, bộ lọc (trang Phòng)
   const [slot, setSlot] = useState<HTMLDivElement | null>(null)
-  const hasToolbar = ['/admin/phong', '/admin/tong-quan'].includes(location.pathname)
+  const hasToolbar = ['/admin/phong', '/admin/tong-quan', '/admin/thanh-toan'].includes(location.pathname)
   // Trang Phòng cần chỗ cho ô tìm kiếm nên bỏ logo; trang có thanh công cụ khác chỉ giữ icon logo
   const showLogo = location.pathname !== '/admin/phong'
   /** Quay lại trang trước, không có thì về trang danh sách (giữ tháng đang xem) */
@@ -136,6 +150,7 @@ export function AdminLayout() {
   }
 
   if (isMobile) {
+    const fullWidth = FULL_WIDTH_PAGES.includes(location.pathname)
     return (
       <Layout style={{ minHeight: '100vh' }}>
         <header className="mobile-header">
@@ -149,7 +164,7 @@ export function AdminLayout() {
           )}
           <div ref={setSlot} className="header-slot" />
         </header>
-        <Layout.Content className="mobile-content" style={contentStyle}>
+        <Layout.Content className={`mobile-content${fullWidth ? ' full-width' : ''}`} style={contentStyle}>
           <HeaderSlotContext.Provider value={slot}>
             <Outlet />
           </HeaderSlotContext.Provider>

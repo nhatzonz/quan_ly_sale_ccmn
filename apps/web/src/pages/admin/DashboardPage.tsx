@@ -1,7 +1,6 @@
-import { CrownFilled, PlusOutlined, RightOutlined } from '@ant-design/icons'
-import { Alert, Button, Card, Empty, List, Skeleton, Table, Typography } from 'antd'
+import { CrownFilled, PlusOutlined } from '@ant-design/icons'
+import { Alert, Button, Card, Empty, Skeleton, Table, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import dayjs from 'dayjs'
 import { useNavigate } from 'react-router'
 import { formatVND, type CtvReportRow } from '@ccmn/shared'
 import { useDashboard } from '../../api/business'
@@ -9,6 +8,7 @@ import { downloadFile } from '../../api/client'
 import { ExcelIcon } from '../../components/ExcelIcon'
 import { useMonthParam } from '../../components/MonthPicker'
 import { MonthSwitcher } from '../../components/MonthSwitcher'
+import { SumCard, type SumGroup } from '../../components/SumCard'
 import { HeaderPortal } from '../../layouts/HeaderSlot'
 import { errorMessage } from '../../utils/form'
 import { useIsMobile } from '../../utils/responsive'
@@ -17,12 +17,21 @@ const money = (v: number) => (
   <span className="money">{v ? formatVND(v) : <span style={{ color: '#595959' }}>0</span>}</span>
 )
 
-/** Màu số của ô: thường, xanh (tiền đã có / lãi), cảnh báo (chưa nhận / còn nợ) */
-type Tone = 'plain' | 'good' | 'warn'
+/** 6 số cần xem của một CTV trên điện thoại */
+const ctvCells = (r: CtvReportRow) => [
+  { title: 'Đã chốt', value: `${r.closed} phòng`, tone: 'plain', zero: r.closed === 0 },
+  ...[
+    { title: 'Tổng nhận về', amount: r.grossCommission, tone: 'plain' },
+    { title: 'HH CTV', amount: r.ctvCommission, tone: 'plain' },
+    { title: 'Thưởng CTV', amount: r.bonus, tone: 'plain' },
+    { title: 'Đã trả CTV', amount: r.paid, tone: 'good' },
+    { title: 'Còn nợ CTV', amount: r.owed, tone: 'warn' },
+  ].map(({ amount, ...c }) => ({ ...c, value: formatVND(amount), zero: amount === 0 })),
+]
 
 /**
- * Tổng quan tháng: 12 ô số liệu (phòng chốt, tiền công ty, tiền CTV, lãi),
- * việc cần làm và bảng theo CTV.
+ * Tổng quan tháng: 3 nhóm số liệu (công ty trả, trả CTV, lãi), mỗi nhóm 3 ô,
+ * và số liệu từng CTV.
  */
 export function DashboardPage() {
   const [month, setMonth] = useMonthParam()
@@ -37,26 +46,47 @@ export function DashboardPage() {
   // API cũ chưa có grossReceived thì coi như 0, tránh hiện NaN
   const grossReceived = t?.grossReceived ?? 0
   const phong = `/admin/phong?thang=${month}`
-  // Số của tháng: 3 hàng x 4 ô (công ty, CTV, lãi). Ô có đường dẫn thì bấm để xem chi tiết
-  const tiles: Array<{ title: string; value: string; tone: Tone; to?: string }> = t
+  // Số của tháng: 3 nhóm, mỗi nhóm tổng = đã xong + còn lại. Ô có đường dẫn thì bấm để xem chi tiết
+  const groups: SumGroup[] = t
     ? [
-        { title: 'Đã chốt', value: String(t.closed), tone: 'plain', to: phong },
-        { title: 'Tổng nhận về', value: formatVND(t.grossCommission), tone: 'plain' },
-        { title: 'Nhận từ cty', value: formatVND(grossReceived), tone: 'good' },
         {
-          title: 'Chưa nhận',
-          value: formatVND(t.grossCommission - grossReceived),
-          tone: 'warn',
-          to: `${phong}&tien-do=CHO_NHAN_HH`,
+          title: 'Công ty trả',
+          note: `${t.closed} phòng đã chốt`,
+          accent: 'blue',
+          cells: [
+            { title: 'Tổng nhận về', value: t.grossCommission, tone: 'plain', to: phong },
+            { title: 'Đã nhận', value: grossReceived, tone: 'good' },
+            {
+              title: 'Chưa nhận',
+              value: t.grossCommission - grossReceived,
+              tone: 'warn',
+              to: `${phong}&tien-do=CHO_NHAN_HH`,
+            },
+          ],
         },
-        { title: 'Phải trả CTV', value: formatVND(t.ctvCommission), tone: 'plain' },
-        { title: 'Tổng thưởng CTV', value: formatVND(t.bonus), tone: 'plain' },
-        { title: 'Đã trả CTV', value: formatVND(t.paid), tone: 'good' },
-        { title: 'Nợ CTV', value: formatVND(t.owed), tone: 'warn', to: '/admin/thanh-toan' },
-        { title: 'Tổng phải trả CTV', value: formatVND(t.ctvTotal), tone: 'plain' },
-        { title: 'Lãi của tôi', value: formatVND(t.profit), tone: 'good' },
-        { title: 'Lãi đã nhận', value: formatVND(t.profitReceived), tone: 'good' },
-        { title: 'Lãi chưa nhận', value: formatVND(t.profitPending), tone: 'warn' },
+        {
+          title: 'Trả CTV',
+          note: t.bonus
+            ? `HH ${formatVND(t.ctvCommission)} + thưởng ${formatVND(t.bonus)}`
+            : 'Hoa hồng, chưa có thưởng',
+          accent: 'orange',
+          to: `/admin/tong-quan/tra-ctv?thang=${month}`,
+          cells: [
+            { title: 'Tổng phải trả', value: t.ctvTotal, tone: 'plain' },
+            { title: 'Đã trả', value: t.paid, tone: 'good' },
+            { title: 'Còn nợ', value: t.owed, tone: 'warn' },
+          ],
+        },
+        {
+          title: 'Lãi của tôi',
+          note: 'Nhận về − trả CTV',
+          accent: 'green',
+          cells: [
+            { title: 'Tổng lãi', value: t.profit, tone: 'plain' },
+            { title: 'Đã nhận', value: t.profitReceived, tone: 'good' },
+            { title: 'Chưa nhận', value: t.profitPending, tone: 'warn' },
+          ],
+        },
       ]
     : []
 
@@ -73,7 +103,7 @@ export function DashboardPage() {
       ),
     },
     { title: 'Phòng', dataIndex: 'totalDeals', align: 'right', width: 70 },
-    { title: 'Chốt', dataIndex: 'closed', align: 'right', width: 60 },
+    { title: 'Đã chốt', dataIndex: 'closed', align: 'right', width: 80 },
     {
       title: 'Tỷ lệ chốt',
       dataIndex: 'closeRate',
@@ -93,7 +123,7 @@ export function DashboardPage() {
       width: 70,
       render: (v: number) => (v ? <span style={{ color: '#cf1322' }}>{v}</span> : ''),
     },
-    { title: 'HH nhận về', dataIndex: 'grossCommission', align: 'right', render: money },
+    { title: 'Tổng nhận về', dataIndex: 'grossCommission', align: 'right', render: money },
     { title: 'HH CTV', dataIndex: 'ctvCommission', align: 'right', render: money },
     { title: 'Thưởng', dataIndex: 'bonus', align: 'right', render: money },
     { title: 'Đã trả', dataIndex: 'paid', align: 'right', render: money },
@@ -118,31 +148,6 @@ export function DashboardPage() {
       ),
     },
   ]
-
-  const todo = data?.todo
-  const todoItems = todo
-    ? [
-        todo.owedAllTime > 0 && {
-          key: 'owed',
-          text: `Còn nợ ${todo.owedCtvCount} CTV tổng ${formatVND(todo.owedAllTime)} đ (mọi tháng)`,
-          to: '/admin/thanh-toan',
-          type: 'warning' as const,
-        },
-        todo.overdueReceivableCount > 0 && {
-          key: 'overdue',
-          text: `${todo.overdueReceivableCount} phòng đã chốt quá 7 ngày chưa nhận HH từ công ty`,
-          to: '/admin/phong?tien-do=CHO_NHAN_HH&thang=' + month,
-          type: 'warning' as const,
-          detail: todo.overdueReceivable,
-        },
-        todo.missingRateCount > 0 && {
-          key: 'rate',
-          text: `${todo.missingRateCount} phòng đã chốt chưa nhập % hoa hồng`,
-          to: '/admin/phong?thang=' + month,
-          type: 'error' as const,
-        },
-      ].filter(Boolean)
-    : []
 
   return (
     <>
@@ -194,56 +199,10 @@ export function DashboardPage() {
         data && (
           <>
             <div className="sum-grid">
-              {tiles.map((s) => (
-                <div
-                  key={s.title}
-                  className={`sum-tile tone-${s.tone}${s.to ? ' link' : ''}${s.value === '0' ? ' zero' : ''}`}
-                  onClick={s.to ? () => navigate(s.to!) : undefined}
-                >
-                  <span className="sum-tile-label">{s.title}</span>
-                  <span className="sum-tile-value money">{s.value}</span>
-                </div>
+              {groups.map((g) => (
+                <SumCard key={g.title} group={g} />
               ))}
             </div>
-
-            {todoItems.length > 0 && (
-              <Card size="small" title="Việc cần làm" style={{ marginBottom: 16 }}>
-                <List
-                  size="small"
-                  dataSource={todoItems as Exclude<(typeof todoItems)[number], false>[]}
-                  renderItem={(item) => (
-                    <List.Item
-                      onClick={isMobile ? () => navigate(item.to) : undefined}
-                      style={isMobile ? { cursor: 'pointer' } : undefined}
-                      actions={
-                        isMobile
-                          ? undefined
-                          : [
-                              <Button key="go" type="link" size="small" onClick={() => navigate(item.to)}>
-                                Xem <RightOutlined />
-                              </Button>,
-                            ]
-                      }
-                      extra={isMobile ? <RightOutlined style={{ color: '#595959' }} /> : undefined}
-                    >
-                      <div style={{ flex: 1 }}>
-                        <Typography.Text type={item.type === 'error' ? 'danger' : 'warning'}>● </Typography.Text>
-                        {item.text}
-                        {'detail' in item && item.detail && item.detail.length > 0 && (
-                          <div style={{ fontSize: 12, color: '#595959', marginTop: 2 }}>
-                            {item.detail
-                              .slice(0, 5)
-                              .map((d) => `${dayjs(d.viewDate).format('DD/MM')} ${d.ctvName} - ${d.address}`)
-                              .join(' · ')}
-                            {item.detail.length > 5 && ' …'}
-                          </div>
-                        )}
-                      </div>
-                    </List.Item>
-                  )}
-                />
-              </Card>
-            )}
 
             {isMobile ? (
               <>
@@ -264,32 +223,34 @@ export function DashboardPage() {
                         onClick={() => navigate(`/admin/phong?thang=${month}&ctv=${r.ctvId}`)}
                       >
                         <div className="m-row">
-                          <b>
-                            {r.ctvName} {r.isOwner && <CrownFilled style={{ color: '#d4a017' }} />}
-                            {!r.active && <Typography.Text type="secondary"> (nghỉ)</Typography.Text>}
-                          </b>
-                          <b className="money" style={{ color: '#237804' }}>
-                            Lãi {formatVND(r.profit)}
-                          </b>
-                        </div>
-                        <div className="m-sub">
-                          {r.totalDeals} phòng · {r.closed} chốt
-                          {r.closed + r.rejected + r.depositLost > 0 && ` (${Math.round(r.closeRate * 100)}%)`}
-                          {r.depositLost > 0 && ` · ${r.depositLost} bỏ cọc`}
-                        </div>
-                        <div className="m-money">
                           <span>
-                            Nhận về <b className="money">{formatVND(r.grossCommission)}</b>
+                            <b>
+                              {r.ctvName} {r.isOwner && <CrownFilled style={{ color: '#d4a017' }} />}
+                            </b>
+                            {!r.active && <span className="m-sub"> (nghỉ)</span>}
+                            {r.depositLost > 0 && <span className="m-sub"> · {r.depositLost} bỏ cọc</span>}
                           </span>
-                          <span>
-                            Trả CTV <b className="money">{formatVND(r.ctvCommission + r.bonus)}</b>
-                          </span>
-                          {r.owed > 0 && (
-                            <span style={{ color: '#d46b08' }}>
-                              Còn nợ <b className="money">{formatVND(r.owed)}</b>
+                          {r.totalDeals > 0 ? (
+                            <span className="m-sub">
+                              Lãi{' '}
+                              <b className="money" style={{ color: r.profit < 0 ? '#cf1322' : '#237804' }}>
+                                {formatVND(r.profit)}
+                              </b>
                             </span>
+                          ) : (
+                            <span className="m-sub">Chưa có phòng</span>
                           )}
                         </div>
+                        {r.totalDeals > 0 && (
+                          <div className="ctv-cells">
+                            {ctvCells(r).map((c) => (
+                              <div key={c.title} className={`sum-cell tone-${c.tone}${c.zero ? ' zero' : ''}`}>
+                                <span className="sum-cell-label">{c.title}</span>
+                                <span className="sum-cell-value money">{c.value}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>

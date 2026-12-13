@@ -183,16 +183,29 @@ export interface DashboardDto {
     holdingForCtv: number;
   };
   rows: CtvReportRow[];
-  todo: {
-    /** Phòng đã chốt quá 7 ngày chưa thu HH (mọi tháng) */
-    overdueReceivable: Array<{ id: number; ctvName: string; viewDate: string; address: string; grossCommission: number }>;
-    overdueReceivableCount: number;
-    /** Phòng đã chốt chưa nhập % HH (mọi tháng) */
-    missingRateCount: number;
-    /** Tổng còn nợ CTV mọi tháng */
-    owedAllTime: number;
-    owedCtvCount: number;
-  };
+}
+
+/** Một lần tiền vào (nhận HH của một phòng) hoặc tiền ra (một lần trả CTV) */
+export interface MoneyHistoryItem {
+  type: 'RECEIVED' | 'PAID';
+  /** id phòng (RECEIVED) hoặc id lần trả (PAID) */
+  id: number;
+  /** yyyy-MM-dd: ngày nhận hoặc ngày trả do admin ghi */
+  date: string;
+  amount: number;
+  ctvName: string;
+  note: string | null;
+  /** Các phòng của khoản tiền này. Nhận tiền thì luôn có đúng 1 phòng */
+  deals: Array<{ id: number; roomCode: string | null; address: string; amount: number }>;
+}
+
+/** Lịch sử nhận / trả tiền của một tháng, tính theo ngày tiền vào, ra (không theo ngày xem phòng) */
+export interface MoneyHistoryDto {
+  month: string;
+  received: number;
+  paid: number;
+  /** Mới nhất lên đầu */
+  items: MoneyHistoryItem[];
 }
 
 // ---------- Quyền xem & cổng CTV ----------
@@ -224,11 +237,15 @@ export interface CtvViewPolicyDto {
 export interface PortalDealDto {
   id: number;
   status: DealStatus;
+  /** Nguyên văn form phòng CTV đã gửi (có cả SĐT khách). null = phòng nhập tay, không có form */
+  form: string | null;
   roomCode?: string | null;
   address?: string;
   area?: string | null;
   price?: number;
   viewDate?: string;
+  /** Giờ xem ghi trong form, ví dụ "2r chiều 3/11". Đi cùng quyền xem ngày */
+  viewTimeText?: string | null;
   customerName?: string | null;
   customerPhone?: string | null;
   ctvRateBps?: number;

@@ -179,7 +179,7 @@ export function DealsPage() {
 
   /**
    * Ghi nhận đã chuyển tiền cho CTV hôm nay. Nhiều phòng thì gộp mỗi CTV một lần chuyển.
-   * Muốn quét QR hoặc chọn ngày khác thì sang trang Trả CTV.
+   * Muốn quét QR hoặc chọn ngày khác thì sang trang Trả tiền CTV.
    */
   const payDeals = (deals: DealDto[]) => {
     const payable = deals.filter((d) => d.status === 'DA_CHOT' && !d.payout && d.ctvTotal > 0)
@@ -212,7 +212,7 @@ export function DealsPage() {
             </Typography.Paragraph>
           )}
           <Typography.Paragraph type="secondary" style={{ marginTop: 8, marginBottom: 0, fontSize: 12 }}>
-            Cần mã QR chuyển khoản hoặc chọn ngày khác: dùng trang Trả CTV.
+            Cần mã QR chuyển khoản hoặc chọn ngày khác: dùng trang Trả tiền CTV.
           </Typography.Paragraph>
         </div>
       ),
@@ -227,7 +227,7 @@ export function DealsPage() {
                 navigate(`/admin/thanh-toan?ctv=${list[0][0]}`)
               }}
             >
-              Mở trang Trả CTV
+              Mở trang Trả tiền
             </Button>
           )}
           <CancelBtn />
@@ -265,13 +265,13 @@ export function DealsPage() {
     })
 
   /** Nút cho bước tiếp theo của phòng. Điện thoại chỉ hiện nút chốt, việc tiền nằm trong menu ⋮ */
-  const nextActions = (d: DealDto, size: 'small' | 'middle' = 'small') => {
+  const nextActions = (d: DealDto) => {
     switch (d.stage) {
       case 'CHO_CHOT':
         return (
           <Space size={6} wrap>
             <Button
-              size={size}
+              size="small"
               type="primary"
               icon={<CheckOutlined />}
               disabled={busy}
@@ -279,7 +279,7 @@ export function DealsPage() {
             >
               Khách chốt
             </Button>
-            <Button size={size} disabled={busy} onClick={() => setStatus(d, 'KHONG_CHOT')}>
+            <Button size="small" disabled={busy} onClick={() => setStatus(d, 'KHONG_CHOT')}>
               Không chốt
             </Button>
           </Space>
@@ -288,7 +288,7 @@ export function DealsPage() {
       case 'UNG_TRUOC':
         return (
           <Button
-            size={size}
+            size="small"
             type="primary"
             ghost
             icon={<CheckOutlined />}
@@ -300,7 +300,7 @@ export function DealsPage() {
         )
       case 'CHUA_TRA_CTV':
         return (
-          <Button size={size} type="primary" icon={<WalletOutlined />} disabled={busy} onClick={() => payDeals([d])}>
+          <Button size="small" type="primary" icon={<WalletOutlined />} disabled={busy} onClick={() => payDeals([d])}>
             Trả CTV {formatVND(d.ctvTotal)}
           </Button>
         )
@@ -406,39 +406,67 @@ export function DealsPage() {
     { key: 'actions', width: 48, fixed: 'right', render: (_, d) => moreButton(d) },
   ]
 
-  /** Điện thoại: mỗi phòng một thẻ như form CTV gửi, tiến độ và nút bước tiếp ngay bên dưới */
+  /**
+   * Điện thoại: mỗi phòng một thẻ gọn để xem được nhiều phòng trên một màn hình.
+   * Giờ xem chỉ hiện khi còn chờ chốt; ngày nhận HH, ngày trả CTV xem trong trang chi tiết.
+   */
   const mobileColumns: ColumnsType<DealDto> = [
     {
       key: 'card',
-      render: (_, d) => (
-        <div>
-          <div className="m-row" style={{ alignItems: 'center' }}>
-            <StageTag stage={d.stage} />
-            {moreButton(d)}
-          </div>
-          <RoomForm deal={d} onOpen={() => openDeal(d)} />
-          <div style={{ margin: '6px 0' }}>
-            <StageSteps deal={d} />
-          </div>
-          {d.status === 'DA_CHOT' && (
-            <div className="m-money" style={{ marginTop: 0 }}>
-              <span>
-                Nhận <b className="money">{formatVND(d.grossCommission)}</b>
+      render: (_, d) => {
+        const area = d.area && !d.address.toLowerCase().includes(d.area.toLowerCase()) ? ` - ${d.area}` : ''
+        const info = [
+          formatVND(d.price),
+          [d.customerPhone, d.customerPhonesExtra?.replaceAll(',', ', ')].filter(Boolean).join(', '),
+          d.customerName,
+          d.stage === 'CHO_CHOT' && d.viewTimeText,
+        ].filter(Boolean)
+        return (
+          <div className="deal-mini" onClick={() => openDeal(d)}>
+            <div className="deal-mini-head">
+              <span className="deal-mini-title">
+                <b>{d.ctvName}</b>
+                {d.roomCode && <b className="deal-mini-code"> · {d.roomCode}</b>}
+                <span className="m-sub"> · {dayjs(d.viewDate).format('DD/MM')}</span>
               </span>
-              <span>
-                CTV <b className="money">{formatVND(d.ctvTotal)}</b>
-              </span>
-              <span>
-                Lãi{' '}
-                <b className="money" style={{ color: '#237804' }}>
-                  {formatVND(d.profit)}
-                </b>
-              </span>
+              <StageTag stage={d.stage} />
+              <span onClick={(e) => e.stopPropagation()}>{moreButton(d)}</span>
             </div>
-          )}
-          {d.stage === 'CHO_CHOT' && <div style={{ marginTop: 8 }}>{nextActions(d, 'middle')}</div>}
-        </div>
-      ),
+            <div className="deal-mini-address">
+              {d.address}
+              {area}
+            </div>
+            <div className="deal-mini-info">{info.join(' · ')}</div>
+            {d.note && <div className="deal-mini-note">{d.note}</div>}
+            {d.status === 'DA_CHOT' && (
+              <div className="deal-mini-money">
+                <span>
+                  Nhận{' '}
+                  {d.rateBps ? (
+                    <b className="money">{formatVND(d.grossCommission)}</b>
+                  ) : (
+                    <b style={{ color: '#d46b08' }}>thiếu %</b>
+                  )}
+                </span>
+                <span>
+                  CTV <b className="money">{formatVND(d.ctvTotal)}</b>
+                </span>
+                <span>
+                  Lãi{' '}
+                  <b className="money" style={{ color: d.profit < 0 ? '#cf1322' : '#237804' }}>
+                    {formatVND(d.profit)}
+                  </b>
+                </span>
+              </div>
+            )}
+            {d.stage === 'CHO_CHOT' && (
+              <div style={{ marginTop: 4 }} onClick={(e) => e.stopPropagation()}>
+                {nextActions(d)}
+              </div>
+            )}
+          </div>
+        )
+      },
     },
   ]
 
@@ -662,7 +690,7 @@ export function DealsPage() {
           loading={isFetching && !data}
           scroll={isMobile ? undefined : { x: 1030 }}
           rowClassName={(d) => (d.status === 'BO_COC' || d.status === 'KHONG_CHOT' ? 'row-inactive' : '')}
-          rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys as number[]) }}
+          rowSelection={{ columnWidth: isMobile ? 34 : undefined, selectedRowKeys: selected, onChange: (keys) => setSelected(keys as number[]) }}
           pagination={{
             current: page,
             pageSize: PAGE_SIZE,

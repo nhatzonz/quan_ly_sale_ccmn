@@ -15,7 +15,8 @@ import { ViewPolicyService } from './view-policy.service.js';
 /**
  * Dữ liệu CTV được xem. Lọc ở server theo quyền xem:
  * trường không được phép thì không có trong dữ liệu trả về.
- * Không bao giờ trả HH nhận về, % gốc, % trừ, lãi của chủ nhóm, tin nhắn gốc, phòng của CTV khác.
+ * Riêng form gốc của phòng luôn trả nguyên văn vì chính CTV đã gửi form đó.
+ * Không bao giờ trả HH nhận về, % gốc, % trừ, lãi của chủ nhóm, phòng của CTV khác.
  */
 @Injectable()
 export class PortalService {
@@ -112,14 +113,17 @@ function sumBy<T>(rows: T[], fn: (r: T) => number): number {
 
 /** Chỉ giữ các trường CTV được phép xem */
 export function toPortalDeal(d: Deal & { payout: { paidAt: Date } | null }, p: ViewPolicyDto): PortalDealDto {
-  const out: PortalDealDto = { id: d.id, status: d.status as DealStatus };
+  const out: PortalDealDto = { id: d.id, status: d.status as DealStatus, form: d.rawMessage };
   if (p.showRoomCode) out.roomCode = d.roomCode;
   if (p.showAddress) {
     out.address = d.address;
     out.area = d.area;
   }
   if (p.showPrice) out.price = d.price;
-  if (p.showViewDate) out.viewDate = dateToDateOnly(d.viewDate);
+  if (p.showViewDate) {
+    out.viewDate = dateToDateOnly(d.viewDate);
+    out.viewTimeText = d.viewTimeText;
+  }
   if (p.showCustomerName) out.customerName = d.customerName;
   if (p.showCustomerPhone) out.customerPhone = d.customerPhone;
   if (p.showCtvRate) out.ctvRateBps = d.isOwnerSnapshot ? 0 : Math.max(0, d.rateBps - d.deductionBps);

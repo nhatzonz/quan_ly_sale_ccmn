@@ -12,6 +12,7 @@ import type {
   DealUpdateInput,
   DuplicateDealDto,
   ImportResultDto,
+  MoneyHistoryDto,
   OutstandingDto,
   PayoutCreateInput,
   PayoutDto,
@@ -22,7 +23,7 @@ import type {
 import { api } from './client'
 
 /** Các nhóm dữ liệu phụ thuộc vào phòng: đổi phòng thì tải lại hết */
-const MONEY_KEYS = ['deals', 'dashboard', 'outstanding', 'unpaid', 'payouts', 'portal'] as const
+const MONEY_KEYS = ['deals', 'dashboard', 'outstanding', 'unpaid', 'payouts', 'money-history', 'portal'] as const
 
 /** Tải lại mọi dữ liệu liên quan đến tiền */
 function useInvalidateMoney() {
@@ -143,6 +144,14 @@ export function useUnpaidDeals(ctvId: number | null) {
     queryKey: ['unpaid', ctvId],
     queryFn: () => api<DealDto[]>(`/payouts/unpaid/${ctvId}`),
     enabled: ctvId !== null,
+  })
+}
+
+/** Lịch sử nhận tiền từ công ty và trả CTV trong một tháng */
+export function useMoneyHistory(month: string) {
+  return useQuery({
+    queryKey: ['money-history', month],
+    queryFn: () => api<MoneyHistoryDto>('/reports/money-history', { query: { month } }),
   })
 }
 

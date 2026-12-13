@@ -5,6 +5,7 @@ import {
   type DashboardDto,
   type DealListQuery,
   dealListQuerySchema,
+  type MoneyHistoryDto,
   monthQuerySchema,
 } from '@ccmn/shared';
 import type { z } from 'zod';
@@ -22,6 +23,12 @@ export class ReportsController {
   @Get('dashboard')
   dashboard(@Query({ schema: monthQuerySchema }) q: z.output<typeof monthQuerySchema>): Promise<DashboardDto> {
     return this.reports.dashboard(q.month ?? currentMonth());
+  }
+
+  /** Lịch sử nhận / trả tiền theo tháng */
+  @Get('money-history')
+  moneyHistory(@Query({ schema: monthQuerySchema }) q: z.output<typeof monthQuerySchema>): Promise<MoneyHistoryDto> {
+    return this.reports.moneyHistory(q.month ?? currentMonth());
   }
 
   /** Tải file Excel danh sách phòng */

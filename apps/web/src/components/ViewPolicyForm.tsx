@@ -37,7 +37,7 @@ interface Props {
 }
 
 /**
- * Chọn những gì CTV được xem. HH nhận về, % gốc, lãi và tin nhắn gốc
+ * Chọn những gì CTV được xem. HH nhận về, % gốc và lãi
  * không bao giờ hiện cho CTV nên không có trong danh sách.
  */
 export function ViewPolicyForm({ value, onChange, disabled }: Props) {
@@ -88,7 +88,9 @@ export function ViewPolicyForm({ value, onChange, disabled }: Props) {
         </Col>
       </Row>
       <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginTop: 12, marginBottom: 0 }}>
-        CTV không bao giờ thấy: HH bạn nhận về, % gốc, % trừ, lãi của bạn, tin nhắn gốc và phòng của CTV khác.
+        CTV không bao giờ thấy: HH bạn nhận về, % gốc, % trừ, lãi của bạn và phòng của CTV khác.
+        <br />
+        Khi bấm vào một phòng, CTV luôn thấy nguyên form đã gửi của phòng đó, gồm cả SĐT khách.
       </Typography.Paragraph>
     </div>
   )

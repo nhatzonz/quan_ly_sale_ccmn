@@ -378,7 +378,7 @@ export function DealForm({ deal, defaultCtvId, onClose }: Props) {
               type="info"
               showIcon
               style={{ marginBottom: 16 }}
-              title="Đã trả CTV nên khoá CTV, trạng thái và tiền. Muốn sửa, huỷ đợt trả ở trang Trả CTV."
+              title="Đã trả CTV nên khoá CTV, trạng thái và tiền. Muốn sửa, huỷ đợt trả ở trang Trả tiền CTV."
             />
           )}
 
@@ -619,7 +619,7 @@ export function DealForm({ deal, defaultCtvId, onClose }: Props) {
                   </button>
                   {paid ? (
                     <div className="money-toggle-note">
-                      Ngày {dayjs(deal!.payout!.paidAt).format('DD/MM/YYYY')}, huỷ ở trang Trả CTV
+                      Ngày {dayjs(deal!.payout!.paidAt).format('DD/MM/YYYY')}, huỷ ở trang Trả tiền CTV
                     </div>
                   ) : (
                     values?.transferred && (

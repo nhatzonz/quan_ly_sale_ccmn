@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
   type DashboardDto,
-  dateOnlyToDate,
   dateToDateOnly,
   DEAL_STAGE_LABEL,
   DEAL_STATUS_LABEL,
@@ -9,16 +8,14 @@ import {
   type DealStatus,
   formatMonthVN,
   getDealStage,
+  type MoneyHistoryDto,
+  type MoneyHistoryItem,
   monthRange,
-  todayDateOnly,
 } from '@ccmn/shared';
 import ExcelJS from 'exceljs';
 import { buildWhere } from '../deals/deals.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { summarizeByCtv } from './report.calc.js';
-
-/** Số ngày sau ngày xem mà chưa thu HH thì nhắc */
-const RECEIVABLE_OVERDUE_DAYS = 7;
 
 const MONEY_FORMAT = '#,##0';
 
@@ -27,9 +24,9 @@ const MONEY_FORMAT = '#,##0';
 export class ReportsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Dashboard một tháng (theo ngày xem) và danh sách việc cần làm */
+  /** Dashboard một tháng (theo ngày xem): tổng của tháng và số liệu từng CTV */
   async dashboard(month: string): Promise<DashboardDto> {
-    const [deals, ctvs, overdue, overdueCount, missingRateCount, owed] = await Promise.all([
+    const [deals, ctvs] = await Promise.all([
       this.prisma.deal.findMany({
         where: { deletedAt: null, viewDate: monthRange(month) },
         select: {
@@ -43,20 +40,8 @@ export class ReportsService {
           payoutId: true,
         },
       }),
-      this.prisma.ctv.findMany({ where: { deletedAt: null } }),
-      this.prisma.deal.findMany({
-        where: this.overdueWhere(),
-        include: { ctv: { select: { name: true } } },
-        orderBy: { viewDate: 'asc' },
-        take: 10,
-      }),
-      this.prisma.deal.count({ where: this.overdueWhere() }),
-      this.prisma.deal.count({ where: { deletedAt: null, status: 'DA_CHOT', rateBps: 0 } }),
-      this.prisma.deal.groupBy({
-        by: ['ctvId'],
-        where: { deletedAt: null, status: 'DA_CHOT', payoutId: null, ctvTotal: { gt: 0 } },
-        _sum: { ctvTotal: true },
-      }),
+      // Lấy cả CTV đã xoá: có phòng trong tháng thì vẫn hiện (như CTV đã nghỉ) để tổng khớp các dòng
+      this.prisma.ctv.findMany(),
     ]);
 
     const { rows, totals } = summarizeByCtv(
@@ -64,23 +49,55 @@ export class ReportsService {
       ctvs.map((c) => ({ id: c.id, name: c.name, isOwner: c.isOwner, active: c.active })),
     );
 
+    return { month, totals, rows };
+  }
+
+  /** Lịch sử tiền trong tháng: nhận HH từ công ty và trả CTV, theo ngày nhận / ngày trả */
+  async moneyHistory(month: string): Promise<MoneyHistoryDto> {
+    const range = monthRange(month);
+    const [deals, payouts] = await Promise.all([
+      this.prisma.deal.findMany({
+        where: { deletedAt: null, status: 'DA_CHOT', commissionReceivedAt: range, grossCommission: { gt: 0 } },
+        include: { ctv: { select: { name: true } } },
+        orderBy: { id: 'desc' },
+      }),
+      this.prisma.payout.findMany({
+        where: { paidAt: range },
+        include: {
+          ctv: { select: { name: true } },
+          deals: {
+            select: { id: true, roomCode: true, address: true, ctvTotal: true },
+            orderBy: [{ viewDate: 'asc' }, { id: 'asc' }],
+          },
+        },
+        orderBy: { id: 'desc' },
+      }),
+    ]);
+    const items: MoneyHistoryItem[] = [
+      ...payouts.map((p) => ({
+        type: 'PAID' as const,
+        id: p.id,
+        date: dateToDateOnly(p.paidAt),
+        amount: p.amount,
+        ctvName: p.ctv.name,
+        note: p.note,
+        deals: p.deals.map((d) => ({ id: d.id, roomCode: d.roomCode, address: d.address, amount: d.ctvTotal })),
+      })),
+      ...deals.map((d) => ({
+        type: 'RECEIVED' as const,
+        id: d.id,
+        date: dateToDateOnly(d.commissionReceivedAt!),
+        amount: d.grossCommission,
+        ctvName: d.ctv.name,
+        note: null,
+        deals: [{ id: d.id, roomCode: d.roomCode, address: d.address, amount: d.grossCommission }],
+      })),
+    ];
     return {
       month,
-      totals,
-      rows,
-      todo: {
-        overdueReceivable: overdue.map((d) => ({
-          id: d.id,
-          ctvName: d.ctv.name,
-          viewDate: dateToDateOnly(d.viewDate),
-          address: d.address,
-          grossCommission: d.grossCommission,
-        })),
-        overdueReceivableCount: overdueCount,
-        missingRateCount,
-        owedAllTime: owed.reduce((s, r) => s + (r._sum.ctvTotal ?? 0), 0),
-        owedCtvCount: owed.length,
-      },
+      received: sum(deals, 'grossCommission'),
+      paid: sum(payouts, 'amount'),
+      items: items.sort((a, b) => b.date.localeCompare(a.date)),
     };
   }
 
@@ -179,19 +196,6 @@ export class ReportsService {
     }
     styleHeader(ws, 2);
     return Buffer.from(await wb.xlsx.writeBuffer());
-  }
-
-  /** Phòng đã chốt, chưa thu HH, ngày xem quá 7 ngày */
-  private overdueWhere() {
-    const limit = dateOnlyToDate(todayDateOnly());
-    limit.setUTCDate(limit.getUTCDate() - RECEIVABLE_OVERDUE_DAYS);
-    return {
-      deletedAt: null,
-      status: 'DA_CHOT',
-      commissionReceivedAt: null,
-      grossCommission: { gt: 0 },
-      viewDate: { lt: limit },
-    };
   }
 }
 

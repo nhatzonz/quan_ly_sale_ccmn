@@ -1,9 +1,12 @@
-import { useState } from 'react'
-import { CheckCircleFilled, SearchOutlined } from '@ant-design/icons'
-import { Button, Card, Empty, Input, List, Skeleton, Tag, Typography } from 'antd'
+import { type ReactNode, useRef, useState } from 'react'
+import { SearchOutlined } from '@ant-design/icons'
+import { App, Button, Card, Drawer, Empty, Input, List, Modal, Skeleton, Tag, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { formatMonthVN, formatVND, type PortalDealDto, type PortalOverviewDto } from '@ccmn/shared'
 import { formatPercent } from './PercentInput'
+import { SumCard, type SumGroup } from './SumCard'
+import { copyText } from '../utils/form'
+import { useIsMobile } from '../utils/responsive'
 
 interface Props {
   data: PortalOverviewDto | undefined
@@ -21,8 +24,8 @@ type CtvStage = 'CHO_CHOT' | 'CHO_TIEN' | 'DA_NHAN' | 'DA_CHOT' | 'KHONG_CHOT' |
 
 const CTV_STAGE: Record<CtvStage, { label: string; color: string }> = {
   CHO_CHOT: { label: 'Chờ chốt', color: 'gold' },
-  CHO_TIEN: { label: 'Chờ nhận tiền', color: 'orange' },
-  DA_NHAN: { label: 'Đã nhận tiền', color: 'green' },
+  CHO_TIEN: { label: 'Chưa nhận', color: 'orange' },
+  DA_NHAN: { label: 'Đã nhận', color: 'green' },
   DA_CHOT: { label: 'Đã chốt', color: 'blue' },
   KHONG_CHOT: { label: 'Không chốt', color: 'default' },
   BO_COC: { label: 'Bỏ cọc', color: 'red' },
@@ -38,77 +41,250 @@ function ctvStage(d: PortalDealDto): CtvStage {
   return 'CHO_TIEN'
 }
 
-/** Một phòng: hiện như mẫu form phòng CTV gửi, chỉ có trường server trả về (được admin cho xem) */
-function DealCard({ deal }: { deal: PortalDealDto }) {
+/** Tên phòng hiện cho CTV: mã phòng và địa chỉ (phần được xem) */
+function dealTitle(d: PortalDealDto): string {
+  const area = d.area && !d.address?.toLowerCase().includes(d.area.toLowerCase()) ? ` - ${d.area}` : ''
+  return [d.roomCode, d.address && `${d.address}${area}`].filter(Boolean).join(' · ') || `Phòng #${d.id}`
+}
+
+/** Cách cộng tiền một phòng, ví dụ "HH 1.000.000 + thưởng 100.000" */
+function moneyParts(d: PortalDealDto): string {
+  return [
+    d.ctvCommission !== undefined &&
+      `HH${d.ctvRateBps !== undefined ? ` ${formatPercent(d.ctvRateBps)}` : ''} ${formatVND(d.ctvCommission)}`,
+    !!d.bonus && `thưởng ${formatVND(d.bonus)}`,
+  ]
+    .filter(Boolean)
+    .join(' + ')
+}
+
+/** Một phòng trên một dòng gọn, bấm để xem chi tiết. Chỉ có trường server trả về (được admin cho xem) */
+function DealRow({ deal, onOpen }: { deal: PortalDealDto; onOpen: () => void }) {
   const stage = ctvStage(deal)
   const lost = deal.status === 'BO_COC' || deal.status === 'KHONG_CHOT'
-  const customer = [deal.customerPhone, deal.customerName].filter(Boolean).join(' / ')
-  const lines: Array<[string, React.ReactNode]> = []
-  if (deal.address !== undefined)
-    lines.push([
-      'Địa chỉ',
-      <b key="a">
-        {deal.address}
-        {deal.area && !deal.address.includes(deal.area) ? ` - ${deal.area}` : ''}
-      </b>,
-    ])
-  if (deal.price !== undefined) lines.push(['Giá', <span key="p" className="money">{formatVND(deal.price)}</span>])
-  if (customer) lines.push(['Sdt khách', customer])
-  if (deal.viewDate) lines.push(['Thời gian xem', `ngày ${fmtDate(deal.viewDate)}`])
-
-  const hasMoney = deal.status === 'DA_CHOT' && deal.ctvTotal !== undefined
-  const parts = [
-    deal.ctvCommission !== undefined && {
-      label: deal.ctvRateBps !== undefined ? `HH ${formatPercent(deal.ctvRateBps)}` : 'HH',
-      value: deal.ctvCommission,
-    },
-    deal.bonus !== undefined && deal.bonus > 0 && { label: 'Thưởng', value: deal.bonus },
-  ].filter(Boolean) as Array<{ label: string; value: number }>
+  const info = [
+    deal.viewDate && `Xem ${dayjs(deal.viewDate).format('DD/MM')}`,
+    deal.price !== undefined && `Giá ${formatVND(deal.price)}`,
+    deal.customerName,
+    deal.customerPhone,
+  ].filter(Boolean)
 
   return (
-    <div className={`portal-card${lost ? ' is-lost' : ''}`}>
-      <div className="portal-card-head">
+    <button type="button" className={`portal-row${lost ? ' is-lost' : ''}`} onClick={onOpen}>
+      <span className="portal-row-main">
+        <b>{dealTitle(deal)}</b>
+        <span className="m-sub">{info.join(' · ')}</span>
+        {/* Ghi rõ cách cộng khi có thưởng */}
+        {deal.status === 'DA_CHOT' && !!deal.bonus && <span className="m-sub">{moneyParts(deal)}</span>}
+      </span>
+      <span className="portal-row-side">
+        {deal.status === 'DA_CHOT' && deal.ctvTotal !== undefined && (
+          <b className="money" style={{ color: stage === 'CHO_TIEN' ? '#d46b08' : '#237804' }}>
+            {formatVND(deal.ctvTotal)}
+          </b>
+        )}
         <Tag color={CTV_STAGE[stage].color} style={{ marginInlineEnd: 0 }}>
           {CTV_STAGE[stage].label}
+          {deal.paidAt ? ` ${dayjs(deal.paidAt).format('DD/MM')}` : ''}
         </Tag>
-        {deal.paidAt && (
-          <span className="portal-paid">
-            <CheckCircleFilled /> Nhận ngày {dayjs(deal.paidAt).format('DD/MM')}
-          </span>
+      </span>
+    </button>
+  )
+}
+
+/** Khung chi tiết: trượt từ dưới lên trên điện thoại, hộp giữa màn hình trên máy tính */
+function Sheet(props: { title: string; open: boolean; onClose: () => void; children: ReactNode }) {
+  const isMobile = useIsMobile()
+  return isMobile ? (
+    <Drawer
+      placement="bottom"
+      size="auto"
+      title={props.title}
+      open={props.open}
+      onClose={props.onClose}
+      styles={{ wrapper: { maxHeight: '88dvh' }, body: { padding: '4px 16px 20px' } }}
+    >
+      {props.children}
+    </Drawer>
+  ) : (
+    <Modal title={props.title} open={props.open} onCancel={props.onClose} footer={null} width={520}>
+      {props.children}
+    </Modal>
+  )
+}
+
+/** Một dòng "nhãn: giá trị" trong chi tiết */
+function Line({ label, strong, children }: { label: string; strong?: boolean; children: ReactNode }) {
+  return (
+    <div className={`portal-detail-line${strong ? ' is-total' : ''}`}>
+      <span>{label}</span>
+      <span>{children}</span>
+    </div>
+  )
+}
+
+/** Nút sao chép: hai ô vuông bo góc chồng nhau, chép xong đổi thành dấu tích trong 2 giây */
+function CopyButton({ text }: { text: string }) {
+  const { message } = App.useApp()
+  const [copied, setCopied] = useState(false)
+  const timer = useRef<number | undefined>(undefined)
+  const onCopy = async () => {
+    if (!(await copyText(text))) {
+      message.error('Không sao chép được, hãy bôi đen form để chép')
+      return
+    }
+    message.success({ key: 'copy-form', content: 'Đã sao chép form' })
+    setCopied(true)
+    // Bấm lại thì tính lại 2 giây từ đầu
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => setCopied(false), 2000)
+  }
+  return (
+    <button
+      type="button"
+      className={`copy-btn${copied ? ' is-done' : ''}`}
+      aria-label="Sao chép form"
+      title="Sao chép form"
+      onClick={onCopy}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        width="18"
+        height="18"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden
+      >
+        {copied ? (
+          <path d="M5 12.5l4.5 4.5L19 7.5" />
+        ) : (
+          <>
+            <rect x="9" y="9" width="12" height="12" rx="3" />
+            <path d="M5.5 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5" />
+          </>
         )}
-      </div>
-      <div className="room-form">
-        {deal.roomCode && <div className="room-form-code">🏆 MÃ PHÒNG: {deal.roomCode}</div>}
-        {lines.map(([label, value]) => (
-          <div key={label} className="room-form-line">
-            <span className="room-form-icon">☘️</span>
-            <span className="room-form-label">{label}:</span> {value}
-          </div>
-        ))}
-        {deal.note && <div className="room-form-note">📝 {deal.note}</div>}
-      </div>
-      {hasMoney && (
-        <div className="portal-money">
-          <span className="portal-money-parts">
-            {parts.length > 1 && parts.map((p) => `${p.label} ${formatVND(p.value)}`).join(' + ')}
-            {parts.length === 1 && parts[0].label.replace(/^HH/, 'Hoa hồng')}
-          </span>
-          <b className="money" style={{ color: stage === 'CHO_TIEN' ? '#d46b08' : '#237804' }}>
-            {formatVND(deal.ctvTotal!)} đ
-          </b>
+      </svg>
+    </button>
+  )
+}
+
+/** Chi tiết một phòng: nguyên form đã gửi (kèm nút sao chép), trạng thái, hoa hồng và thưởng */
+function DealDetail({ deal }: { deal: PortalDealDto }) {
+  const stage = ctvStage(deal)
+  return (
+    <div>
+      {deal.form ? (
+        <div className="portal-form">
+          <CopyButton text={deal.form.trim()} />
+          <pre>{deal.form.trim()}</pre>
+        </div>
+      ) : (
+        // Phòng nhập tay không có form thì hiện từng thông tin
+        <>
+          {deal.roomCode && <Line label="Mã phòng">{deal.roomCode}</Line>}
+          {deal.address && <Line label="Địa chỉ">{deal.address}</Line>}
+          {deal.area && <Line label="Khu vực">{deal.area}</Line>}
+          {deal.price !== undefined && (
+            <Line label="Giá phòng">
+              <span className="money">{formatVND(deal.price)}</span>
+            </Line>
+          )}
+          {deal.viewDate && <Line label="Ngày xem">{fmtDate(deal.viewDate)}</Line>}
+          {deal.viewTimeText && <Line label="Giờ xem ghi trong form">{deal.viewTimeText}</Line>}
+          {deal.customerName && <Line label="Tên khách">{deal.customerName}</Line>}
+          {deal.customerPhone && (
+            <Line label="SĐT khách">
+              <a href={`tel:${deal.customerPhone}`}>{deal.customerPhone}</a>
+            </Line>
+          )}
+        </>
+      )}
+      {deal.note && <Line label="Ghi chú">{deal.note}</Line>}
+      <Line label="Trạng thái">
+        <Tag color={CTV_STAGE[stage].color} style={{ marginInlineEnd: 0 }}>
+          {CTV_STAGE[stage].label}
+          {deal.paidAt ? ` ${fmtDate(deal.paidAt)}` : ''}
+        </Tag>
+      </Line>
+      {deal.status === 'DA_CHOT' && deal.ctvTotal !== undefined && (
+        <div className="portal-detail-money">
+          {deal.ctvCommission !== undefined && (
+            <Line label={`Hoa hồng${deal.ctvRateBps !== undefined ? ` (${formatPercent(deal.ctvRateBps)})` : ''}`}>
+              <span className="money">{formatVND(deal.ctvCommission)}</span>
+            </Line>
+          )}
+          {!!deal.bonus && (
+            <Line label="Thưởng thêm">
+              <span className="money">+ {formatVND(deal.bonus)}</span>
+            </Line>
+          )}
+          <Line label="Bạn được nhận" strong>
+            <span className="money">{formatVND(deal.ctvTotal)}</span>
+          </Line>
         </div>
       )}
     </div>
   )
 }
 
+/** Chi tiết tiền của tháng: chưa nhận phòng nào, đã nhận ngày nào phòng nào bao nhiêu (gồm thưởng) */
+function MoneyDetail({ deals }: { deals: PortalDealDto[] }) {
+  const groups = new Map<string, PortalDealDto[]>()
+  for (const d of deals) {
+    if (d.status !== 'DA_CHOT' || !d.ctvTotal) continue
+    // 'x' lớn hơn mọi ngày nên nhóm chưa nhận đứng đầu, sau đó tới ngày nhận mới nhất
+    const key = d.paid === undefined ? 'all' : d.paidAt ? d.paidAt : 'x'
+    groups.set(key, [...(groups.get(key) ?? []), d])
+  }
+  if (groups.size === 0) return <Empty description="Chưa có khoản tiền nào trong tháng này" />
+  return (
+    <div>
+      {[...groups.entries()]
+        .sort(([a], [b]) => b.localeCompare(a))
+        .map(([key, rows]) => {
+          const tone = key === 'x' ? 'is-owed' : 'is-paid'
+          const label = key === 'x' ? 'Chưa nhận' : key === 'all' ? 'Phòng đã chốt' : `Nhận ngày ${fmtDate(key)}`
+          return (
+            <section key={key} className={`portal-money-group ${tone}`}>
+              <div className="portal-money-head">
+                <b>{label}</b>
+                <span className="m-sub">{rows.length} phòng</span>
+                <b className="money">{formatVND(rows.reduce((s, d) => s + (d.ctvTotal ?? 0), 0))}</b>
+              </div>
+              {rows.map((d) => (
+                <div key={d.id} className="portal-money-row">
+                  <span>
+                    {dealTitle(d)}
+                    {!!d.bonus && (
+                      <span className="m-sub">
+                        {d.ctvCommission !== undefined && `Hoa hồng ${formatVND(d.ctvCommission)} + `}
+                        <b className="portal-bonus">thưởng {formatVND(d.bonus)}</b>
+                      </span>
+                    )}
+                  </span>
+                  <span className="money">{formatVND(d.ctvTotal ?? 0)}</span>
+                </div>
+              ))}
+            </section>
+          )
+        })}
+    </div>
+  )
+}
+
 /**
- * Nội dung CTV được xem: tiền còn được nhận, tóm tắt tháng, danh sách phòng, lịch sử nhận tiền.
+ * Nội dung CTV được xem: tiền của tháng (tổng, đã nhận, chưa nhận), danh sách phòng, lịch sử nhận tiền.
  * Dùng chung cho trang của CTV và nút "Xem như CTV" của admin, để admin thấy đúng như CTV.
  */
 export function PortalView({ data, loading }: Props) {
   const [filter, setFilter] = useState<CtvStage | 'ALL'>('ALL')
   const [search, setSearch] = useState('')
+  const [moneyOpen, setMoneyOpen] = useState(false)
+  // Giữ phòng đang xem tới khi khung đóng hẳn để nội dung không biến mất giữa chừng
+  const [detail, setDetail] = useState<{ deal: PortalDealDto | null; open: boolean }>({ deal: null, open: false })
   if (!data) return loading ? <Skeleton active /> : <Empty />
   const { summary } = data
 
@@ -125,73 +301,49 @@ export function PortalView({ data, loading }: Props) {
         )),
   )
 
-  const breakdown =
-    summary.ctvCommission !== undefined && summary.bonus
-      ? `HH ${formatVND(summary.ctvCommission)} + thưởng ${formatVND(summary.bonus)}`
-      : undefined
-  const tiles = (
-    summary.dealCount === 0
-      ? []
-      : [
-          summary.ctvTotal !== undefined && { title: 'Tiền tháng này', value: summary.ctvTotal, strong: true },
-          summary.paid !== undefined && { title: 'Đã nhận', value: summary.paid },
-          summary.unpaid !== undefined && { title: 'Chưa nhận', value: summary.unpaid, warn: summary.unpaid > 0 },
-        ]
-  ).filter(Boolean) as Array<{ title: string; value: number; strong?: boolean; warn?: boolean }>
+  const { unpaidAllTime } = summary
+  const cells = [
+    summary.ctvTotal !== undefined && { title: 'Tổng được nhận', value: summary.ctvTotal, tone: 'plain' },
+    summary.paid !== undefined && { title: 'Đã nhận', value: summary.paid, tone: 'good' },
+    summary.unpaid !== undefined && { title: 'Chưa nhận', value: summary.unpaid, tone: 'warn' },
+  ].filter(Boolean) as SumGroup['cells']
+  const counted = [
+    `${summary.closedCount} phòng đã chốt`,
+    summary.depositLostCount > 0 && `${summary.depositLostCount} bỏ cọc`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {summary.unpaidAllTime !== undefined && (
-        <div className={`portal-hero${summary.unpaidAllTime > 0 ? ' is-owed' : ''}`}>
-          {summary.unpaidAllTime > 0 ? (
-            <>
-              <div className="portal-hero-label">Bạn còn được nhận</div>
-              <div className="portal-hero-value money">{formatVND(summary.unpaidAllTime)} đ</div>
-              <div className="portal-hero-sub">Cộng tất cả các tháng, các phòng đã chốt chưa chuyển tiền</div>
-            </>
-          ) : (
-            <>
-              <div className="portal-hero-value">
-                <CheckCircleFilled /> Đã nhận đủ tiền
-              </div>
-              <div className="portal-hero-sub">Không còn phòng nào chờ chuyển tiền</div>
-            </>
+    <div className="portal">
+      {cells.length > 0 ? (
+        <div className="sum-grid">
+          <SumCard
+            group={{ title: 'Tiền của bạn', note: counted, accent: 'green', cells, onClick: () => setMoneyOpen(true) }}
+          />
+          {!!summary.bonus && summary.ctvCommission !== undefined && (
+            <div className="portal-line">
+              <span>Gồm hoa hồng và thưởng</span>
+              <span className="money">
+                {formatVND(summary.ctvCommission)} + {formatVND(summary.bonus)}
+              </span>
+            </div>
+          )}
+          {/* Chỉ hiện khi còn tiền ở tháng khác, tránh lặp lại số "Chưa nhận" của tháng */}
+          {unpaidAllTime !== undefined && unpaidAllTime !== summary.unpaid && (
+            <div className="portal-line">
+              <span>Chưa nhận, cộng tất cả các tháng</span>
+              <b className="money pay-owed">{formatVND(unpaidAllTime)}</b>
+            </div>
           )}
         </div>
+      ) : (
+        <Typography.Text>
+          {formatMonthVN(data.month)}: {counted}
+        </Typography.Text>
       )}
 
-      <Card size="small">
-        <div style={{ fontSize: 15, marginBottom: tiles.length ? 10 : 0 }}>
-          <Typography.Text type="secondary">{formatMonthVN(data.month)}: </Typography.Text>
-          <b>{summary.dealCount}</b> phòng · <b style={{ color: '#237804' }}>{summary.closedCount}</b> đã chốt
-          {summary.depositLostCount > 0 && (
-            <>
-              {' '}
-              · <b style={{ color: '#cf1322' }}>{summary.depositLostCount}</b> bỏ cọc
-            </>
-          )}
-        </div>
-        {tiles.length > 0 && (
-          <div className="portal-tiles">
-            {tiles.map((t) => (
-              <div key={t.title} className={t.strong ? 'portal-tile is-strong' : 'portal-tile'}>
-                <div className="portal-tile-label">{t.title}</div>
-                <div
-                  className="money portal-tile-value"
-                  style={{ color: t.strong ? '#237804' : t.warn ? '#d46b08' : undefined }}
-                >
-                  {formatVND(t.value)}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-        {tiles.length > 0 && breakdown && (
-          <div style={{ fontSize: 12, color: '#595959', marginTop: 6 }}>Tiền tháng này gồm {breakdown}</div>
-        )}
-      </Card>
-
-      {data.deals.length > 0 && (
+      {counts.size > 1 && (
         <div className="stage-tabs" style={{ marginBottom: 0, display: 'flex', gap: 6 }}>
           {(['ALL', ...STAGE_ORDER.filter((s) => counts.has(s))] as const).map((s) => (
             <Button
@@ -225,11 +377,11 @@ export function PortalView({ data, loading }: Props) {
           <Empty description="Không có phòng nào khớp" />
         </Card>
       ) : (
-        <div className="portal-grid">
+        <Card styles={{ body: { padding: 0 } }}>
           {shown.map((d) => (
-            <DealCard key={d.id} deal={d} />
+            <DealRow key={d.id} deal={d} onOpen={() => setDetail({ deal: d, open: true })} />
           ))}
-        </div>
+        </Card>
       )}
 
       {data.payouts && (
@@ -252,6 +404,13 @@ export function PortalView({ data, loading }: Props) {
           )}
         </Card>
       )}
+
+      <Sheet title={`Tiền ${formatMonthVN(data.month).toLowerCase()}`} open={moneyOpen} onClose={() => setMoneyOpen(false)}>
+        <MoneyDetail deals={data.deals} />
+      </Sheet>
+      <Sheet title="Chi tiết phòng" open={detail.open} onClose={() => setDetail((v) => ({ ...v, open: false }))}>
+        {detail.deal && <DealDetail key={detail.deal.id} deal={detail.deal} />}
+      </Sheet>
     </div>
   )
 }
