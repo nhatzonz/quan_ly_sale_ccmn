@@ -4,6 +4,7 @@ import {
   ArrowLeftOutlined,
   DashboardOutlined,
   FileExcelOutlined,
+  GiftOutlined,
   HistoryOutlined,
   HomeOutlined,
   KeyOutlined,
@@ -11,6 +12,7 @@ import {
   UserOutlined,
   SettingOutlined,
   TeamOutlined,
+  TrophyOutlined,
   WalletOutlined,
 } from '@ant-design/icons'
 import { Avatar, Button, Drawer, Layout, Menu } from 'antd'
@@ -25,6 +27,8 @@ const MENU = [
   { key: '/admin/phong', icon: <HomeOutlined />, label: 'Phòng', short: 'Phòng' },
   { key: '/admin/tong-quan', icon: <DashboardOutlined />, label: 'Tổng quan', short: 'Tổng quan' },
   { key: '/admin/thanh-toan', icon: <WalletOutlined />, label: 'Trả tiền CTV', short: 'Trả tiền' },
+  { key: '/admin/thuong-ctv', icon: <GiftOutlined />, label: 'Thưởng CTV', short: 'Thưởng CTV' },
+  { key: '/admin/thuong-cong-ty', icon: <TrophyOutlined />, label: 'Thưởng công ty', short: 'Thưởng cty' },
   { key: '/admin/lich-su', icon: <HistoryOutlined />, label: 'Lịch sử tiền', short: 'Lịch sử' },
   { key: '/admin/ctv', icon: <TeamOutlined />, label: 'Cộng tác viên', short: 'CTV' },
   { key: '/admin/nhap-excel', icon: <FileExcelOutlined />, label: 'Nhập Excel cũ', short: 'Nhập Excel' },
@@ -38,8 +42,11 @@ const BOTTOM_KEYS = ['/admin/phong', '/admin/tong-quan', '/admin/thanh-toan', '/
 const FULL_WIDTH_PAGES = [
   '/admin/phong',
   '/admin/tong-quan',
+  '/admin/tong-quan/cong-ty',
   '/admin/tong-quan/tra-ctv',
   '/admin/thanh-toan',
+  '/admin/thuong-ctv',
+  '/admin/thuong-cong-ty',
   '/admin/lich-su',
   '/admin/ctv',
 ]
@@ -115,7 +122,10 @@ function BottomNav({ selected }: { selected?: string }) {
 /** Trang con trên điện thoại: header hiện nút quay lại và tiêu đề thay cho logo. null = trang thường */
 function subPageTitle(pathname: string): string | null {
   if (pathname === '/admin/phong/them') return 'Thêm phòng'
+  if (pathname === '/admin/tong-quan/cong-ty') return 'Chi tiết công ty trả'
   if (pathname === '/admin/tong-quan/tra-ctv') return 'Báo cáo trả CTV'
+  if (pathname === '/admin/thuong-ctv') return 'Thưởng CTV'
+  if (pathname === '/admin/thuong-cong-ty') return 'Thưởng công ty'
   if (pathname === '/admin/lich-su') return 'Lịch sử tiền'
   if (pathname === '/admin/ctv/them') return 'Thêm CTV'
   if (/^\/admin\/ctv\/\d+$/.test(pathname)) return 'Sửa CTV'

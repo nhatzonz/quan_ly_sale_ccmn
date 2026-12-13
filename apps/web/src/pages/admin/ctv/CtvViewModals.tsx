@@ -7,6 +7,7 @@ import { PortalView } from '../../../components/PortalView'
 import { ViewPolicyForm } from '../../../components/ViewPolicyForm'
 import { currentMonth } from '@ccmn/shared'
 import { errorMessage } from '../../../utils/form'
+import { getSavedMonth } from '../../../utils/savedMonth'
 
 /** Quyền xem riêng của một CTV: dùng mặc định hoặc đặt riêng */
 export function CtvViewPolicyModal({ ctv, onClose }: { ctv: CtvDto | null; onClose: () => void }) {
@@ -75,7 +76,7 @@ export function CtvViewPolicyModal({ ctv, onClose }: { ctv: CtvDto | null; onClo
 
 /** Admin xem đúng màn hình CTV đang thấy */
 export function CtvPreviewModal({ ctv, onClose }: { ctv: CtvDto | null; onClose: () => void }) {
-  const [month, setMonth] = useState(currentMonth())
+  const [month, setMonth] = useState(() => getSavedMonth() ?? currentMonth())
   const { data, isPending, error } = usePortalPreview(ctv?.id ?? null, month)
 
   return (

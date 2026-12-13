@@ -282,6 +282,7 @@ export function DealForm({ deal, defaultCtvId, onClose }: Props) {
         await createPayout.mutateAsync({
           ctvId: saved.ctvId,
           dealIds: [saved.id],
+          extraBonusIds: [],
           paidAt: (v.transferredAt ?? dayjs()).format('YYYY-MM-DD'),
           note: null,
         })

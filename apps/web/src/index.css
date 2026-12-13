@@ -345,6 +345,8 @@ body {
 .portal-row-main { display: flex; flex-direction: column; min-width: 0; word-break: break-word; }
 .portal-row-main > b { font-size: 13.5px; font-weight: 600; line-height: 1.4; }
 .portal-row-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.portal-row.is-bonus { cursor: default; background: #f6fbf8; }
+.portal-row.is-bonus .anticon { color: #258255; }
 /* Chi tiết một phòng */
 .portal-form { position: relative; margin: 4px 0 6px; padding: 10px 12px; background: #f5f6f8; border-radius: 8px; }
 .portal-form pre {
@@ -374,6 +376,7 @@ body {
   display: flex; align-items: baseline; gap: 8px;
   padding: 6px 10px; border-radius: 6px; background: #f0f9f4; color: #237804;
 }
+.portal-money-head > b { white-space: nowrap; }
 .portal-money-head > .money { margin-left: auto; }
 .portal-money-group.is-owed .portal-money-head { background: #fff4e8; color: #ad4e00; }
 .portal-money-row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 10px; font-size: 13.5px; }
@@ -770,7 +773,8 @@ body {
   background: #fff;
   border: none;
 }
-button.sum-card { cursor: pointer; }
+/* Nút tự canh giữa nội dung theo chiều dọc: xếp từ trên xuống để thẳng hàng với thẻ bên cạnh */
+button.sum-card { cursor: pointer; display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; }
 button.sum-card:hover { background: #fafafa; }
 button.sum-card:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .sum-card.accent-orange { --accent: #ad4e00; }
@@ -898,6 +902,13 @@ button.sum-cell:hover { background: #f3f5f8; }
   border-bottom: 1px solid #e5e7eb;
 }
 .pay-deal:last-child { border-bottom: none; }
+/* Thưởng ngoài trong báo cáo trả CTV: cả dòng bấm được để sửa */
+.pay-bonus {
+  width: 100%; font: inherit; text-align: left; color: inherit; cursor: pointer;
+  background: none; border: none; border-bottom: 1px solid #e5e7eb;
+}
+.pay-bonus:hover b:first-child { color: #258255; }
+.pay-bonus .m-sub { display: block; }
 .pay-deal-info { min-width: 0; word-break: break-word; }
 .pay-deal-total {
   flex: none;

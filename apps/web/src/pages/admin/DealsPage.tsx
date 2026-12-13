@@ -62,6 +62,7 @@ import { formatPercent } from '../../components/PercentInput'
 import { STATUS_OPTIONS } from '../../components/StatusTag'
 import { copyText, errorMessage } from '../../utils/form'
 import { useIsMobile } from '../../utils/responsive'
+import { clearSavedMonth } from '../../utils/savedMonth'
 
 const PAGE_SIZE = 50
 
@@ -240,6 +241,7 @@ export function DealsPage() {
             await createPayout.mutateAsync({
               ctvId,
               dealIds: g.deals.map((d) => d.id),
+              extraBonusIds: [],
               paidAt: todayDateOnly(),
               note: null,
             })
@@ -483,7 +485,8 @@ export function DealsPage() {
       : `${month.slice(5)}/${month.slice(0, 4)}`
 
   /** Về tháng hiện tại, bỏ lọc CTV */
-  const resetFilter = () =>
+  const resetFilter = () => {
+    clearSavedMonth()
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev)
@@ -492,6 +495,7 @@ export function DealsPage() {
       },
       { replace: true },
     )
+  }
 
   /** Xuất Excel theo bộ lọc đang xem */
   const exportExcel = () =>
@@ -689,6 +693,8 @@ export function DealsPage() {
           dataSource={data?.items}
           loading={isFetching && !data}
           scroll={isMobile ? undefined : { x: 1030 }}
+          // Điện thoại: giữ bảng đúng bề ngang màn hình, ghi chú dài thì cắt bằng dấu … thay vì đẩy rộng bảng
+          tableLayout={isMobile ? 'fixed' : undefined}
           rowClassName={(d) => (d.status === 'BO_COC' || d.status === 'KHONG_CHOT' ? 'row-inactive' : '')}
           rowSelection={{ columnWidth: isMobile ? 34 : undefined, selectedRowKeys: selected, onChange: (keys) => setSelected(keys as number[]) }}
           pagination={{

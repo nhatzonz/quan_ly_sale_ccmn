@@ -3,6 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AuthModule } from './auth/auth.module.js';
 import { ActivityLogModule } from './common/activity-log.service.js';
+import { CompanyBonusesModule } from './company-bonuses/company-bonuses.module.js';
 import { CtvModule } from './ctv/ctv.module.js';
 import { DealsModule } from './deals/deals.module.js';
 import { HealthController } from './health.controller.js';
@@ -24,6 +25,7 @@ import { SettingsModule } from './settings/settings.module.js';
     CtvModule,
     DealsModule,
     PayoutsModule,
+    CompanyBonusesModule,
     ReportsModule,
     PortalModule,
     ImportModule,

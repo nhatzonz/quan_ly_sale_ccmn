@@ -1,6 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type {
   BulkResultDto,
+  CompanyBonusDto,
+  CompanyBonusInput,
   CtvViewPolicyDto,
   DashboardDto,
   DealBulkInput,
@@ -11,6 +13,9 @@ import type {
   DealStatus,
   DealUpdateInput,
   DuplicateDealDto,
+  ExtraBonusCreateInput,
+  ExtraBonusDto,
+  ExtraBonusListQuery,
   ImportResultDto,
   MoneyHistoryDto,
   OutstandingDto,
@@ -23,7 +28,7 @@ import type {
 import { api } from './client'
 
 /** Các nhóm dữ liệu phụ thuộc vào phòng: đổi phòng thì tải lại hết */
-const MONEY_KEYS = ['deals', 'dashboard', 'outstanding', 'unpaid', 'payouts', 'money-history', 'portal'] as const
+const MONEY_KEYS = ['deals', 'dashboard', 'outstanding', 'unpaid', 'payouts', 'extra-bonuses', 'company-bonuses', 'money-history', 'portal'] as const
 
 /** Tải lại mọi dữ liệu liên quan đến tiền */
 function useInvalidateMoney() {
@@ -187,6 +192,68 @@ export function useDeletePayout() {
   const invalidate = useInvalidateMoney()
   return useMutation({
     mutationFn: (id: number) => api<void>(`/payouts/${id}`, { method: 'DELETE' }),
+    onSuccess: invalidate,
+  })
+}
+
+// ---------- Thưởng ngoài ----------
+
+/** Các khoản thưởng ngoài theo tháng, CTV, đợt trả hoặc đã chuyển hay chưa */
+export function useExtraBonuses(filter: ExtraBonusListQuery) {
+  return useQuery({
+    queryKey: ['extra-bonuses', filter],
+    queryFn: () => api<ExtraBonusDto[]>('/extra-bonuses', { query: filter }),
+  })
+}
+
+/** Thêm (không có id) hoặc sửa khoản thưởng ngoài */
+export function useSaveExtraBonus() {
+  const invalidate = useInvalidateMoney()
+  return useMutation({
+    mutationFn: ({ id, input: { ctvId, ...rest } }: { id?: number; input: ExtraBonusCreateInput }) =>
+      id === undefined
+        ? api<ExtraBonusDto>('/extra-bonuses', { method: 'POST', body: { ctvId, ...rest } })
+        : api<ExtraBonusDto>(`/extra-bonuses/${id}`, { method: 'PATCH', body: rest }),
+    onSuccess: invalidate,
+  })
+}
+
+/** Xoá khoản thưởng ngoài chưa chuyển */
+export function useDeleteExtraBonus() {
+  const invalidate = useInvalidateMoney()
+  return useMutation({
+    mutationFn: (id: number) => api<void>(`/extra-bonuses/${id}`, { method: 'DELETE' }),
+    onSuccess: invalidate,
+  })
+}
+
+// ---------- Thưởng công ty ----------
+
+/** Các khoản công ty thưởng chủ nhóm trong tháng */
+export function useCompanyBonuses(month: string) {
+  return useQuery({
+    queryKey: ['company-bonuses', month],
+    queryFn: () => api<CompanyBonusDto[]>('/company-bonuses', { query: { month } }),
+  })
+}
+
+/** Thêm (không có id) hoặc sửa khoản thưởng công ty */
+export function useSaveCompanyBonus() {
+  const invalidate = useInvalidateMoney()
+  return useMutation({
+    mutationFn: ({ id, input }: { id?: number; input: CompanyBonusInput }) =>
+      id === undefined
+        ? api<CompanyBonusDto>('/company-bonuses', { method: 'POST', body: input })
+        : api<CompanyBonusDto>(`/company-bonuses/${id}`, { method: 'PUT', body: input }),
+    onSuccess: invalidate,
+  })
+}
+
+/** Xoá khoản thưởng công ty */
+export function useDeleteCompanyBonus() {
+  const invalidate = useInvalidateMoney()
+  return useMutation({
+    mutationFn: (id: number) => api<void>(`/company-bonuses/${id}`, { method: 'DELETE' }),
     onSuccess: invalidate,
   })
 }

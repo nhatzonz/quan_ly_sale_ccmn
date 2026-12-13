@@ -133,7 +133,35 @@ export interface PayoutDto {
   amount: number;
   note: string | null;
   dealCount: number;
+  /** Số khoản thưởng ngoài trả trong đợt này */
+  bonusCount: number;
   createdAt: string;
+}
+
+/** Thưởng ngoài: chủ nhóm thưởng riêng cho CTV, không gắn với phòng, trừ vào lãi của tháng tính thưởng */
+export interface ExtraBonusDto {
+  id: number;
+  ctvId: number;
+  ctvName: string;
+  /** Tháng tính thưởng yyyy-MM */
+  month: string;
+  amount: number;
+  note: string | null;
+  /** Đợt trả tiền. null = chưa chuyển */
+  payoutId: number | null;
+  /** yyyy-MM-dd, null = chưa chuyển */
+  paidAt: string | null;
+}
+
+/** Thưởng công ty trả cho chủ nhóm: cộng vào tiền nhận về và lãi của tháng tính thưởng. CTV không thấy */
+export interface CompanyBonusDto {
+  id: number;
+  /** Tháng tính thưởng yyyy-MM */
+  month: string;
+  amount: number;
+  note: string | null;
+  /** yyyy-MM-dd, null = chưa nhận */
+  receivedAt: string | null;
 }
 
 /** CTV đang được nợ tiền */
@@ -141,8 +169,10 @@ export interface OutstandingDto {
   ctvId: number;
   ctvName: string;
   dealCount: number;
+  /** Số khoản thưởng ngoài chưa chuyển */
+  bonusCount: number;
   amount: number;
-  /** Phần trong đó chủ nhóm đã thu được HH từ chủ nhà */
+  /** Phần trả được ngay: phòng đã thu được HH từ công ty, và thưởng ngoài (không phải chờ công ty) */
   receivedAmount: number;
   bankName: string | null;
   bankAccount: string | null;
@@ -167,7 +197,11 @@ export interface CtvReportRow {
   /** HH đã nhận từ công ty */
   grossReceived: number;
   ctvCommission: number;
+  /** Thưởng theo phòng */
   bonus: number;
+  /** Thưởng ngoài của tháng, không gắn với phòng */
+  extraBonus: number;
+  /** HH + thưởng phòng + thưởng ngoài */
   ctvTotal: number;
   paid: number;
   owed: number;
@@ -181,22 +215,32 @@ export interface DashboardDto {
   totals: Omit<CtvReportRow, 'ctvId' | 'ctvName' | 'isOwner' | 'active'> & {
     /** HH CTV của phòng đã thu tiền chủ nhà nhưng chưa trả CTV */
     holdingForCtv: number;
+    /**
+     * Thưởng công ty của tháng, không thuộc CTV nào. Đã cộng sẵn vào profit, profitReceived, profitPending;
+     * chưa cộng vào grossCommission, grossReceived (hai số này chỉ là HH của phòng).
+     */
+    companyBonus: number;
+    /** Phần thưởng công ty đã nhận */
+    companyBonusReceived: number;
   };
   rows: CtvReportRow[];
 }
 
-/** Một lần tiền vào (nhận HH của một phòng) hoặc tiền ra (một lần trả CTV) */
+/** Một lần tiền vào (nhận HH của một phòng, nhận thưởng công ty) hoặc tiền ra (một lần trả CTV) */
 export interface MoneyHistoryItem {
-  type: 'RECEIVED' | 'PAID';
-  /** id phòng (RECEIVED) hoặc id lần trả (PAID) */
+  type: 'RECEIVED' | 'COMPANY_BONUS' | 'PAID';
+  /** id phòng (RECEIVED), id khoản thưởng (COMPANY_BONUS) hoặc id lần trả (PAID) */
   id: number;
   /** yyyy-MM-dd: ngày nhận hoặc ngày trả do admin ghi */
   date: string;
   amount: number;
+  /** Rỗng với thưởng công ty */
   ctvName: string;
   note: string | null;
-  /** Các phòng của khoản tiền này. Nhận tiền thì luôn có đúng 1 phòng */
+  /** Các phòng của khoản tiền này. RECEIVED luôn có đúng 1 phòng, COMPANY_BONUS không có */
   deals: Array<{ id: number; roomCode: string | null; address: string; amount: number }>;
+  /** PAID: thưởng ngoài trong lần trả. COMPANY_BONUS: chính khoản thưởng đó. RECEIVED: rỗng */
+  bonuses: Array<{ id: number; month: string; note: string | null; amount: number }>;
 }
 
 /** Lịch sử nhận / trả tiền của một tháng, tính theo ngày tiền vào, ra (không theo ngày xem phòng) */
@@ -262,7 +306,18 @@ export interface PortalPayoutDto {
   paidAt: string;
   amount: number;
   dealCount: number;
+  bonusCount: number;
   note: string | null;
+}
+
+/** Thưởng ngoài CTV được xem (cùng quyền với tiền thưởng) */
+export interface PortalExtraBonusDto {
+  id: number;
+  amount: number;
+  note: string | null;
+  /** Chỉ có khi được xem trạng thái nhận tiền */
+  paid?: boolean;
+  paidAt?: string | null;
 }
 
 export interface PortalOverviewDto {
@@ -278,6 +333,7 @@ export interface PortalOverviewDto {
     depositLostCount: number;
     ctvCommission?: number;
     bonus?: number;
+    extraBonus?: number;
     ctvTotal?: number;
     paid?: number;
     unpaid?: number;
@@ -285,6 +341,8 @@ export interface PortalOverviewDto {
     unpaidAllTime?: number;
   };
   deals: PortalDealDto[];
+  /** Chỉ có khi được xem tiền thưởng */
+  extraBonuses?: PortalExtraBonusDto[];
   payouts?: PortalPayoutDto[];
 }
 

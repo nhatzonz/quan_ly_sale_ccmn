@@ -187,6 +187,84 @@ describe('Phòng, thanh toán, báo cáo, cổng CTV, nhập Excel (e2e)', () =>
     // Xem như CTV từ phía admin ra đúng dữ liệu CTV thấy
     expect((await admin.get(`/api/ctvs/${sinh.id}/portal-preview?month=2026-11`).expect(200)).body).toEqual(view2);
 
+    // Thưởng ngoài: tính theo tháng thưởng, trừ lãi; ngày chuyển sang tháng sau vẫn giữ tháng thưởng
+    await admin.put(`/api/ctvs/${sinh.id}/view-policy`).send(policy.policy).expect(200);
+    const bonusBody = { ctvId: sinh.id, month: '2026-11', amount: 1_300_000, note: 'Thưởng KPI tháng 11' };
+    await admin.post('/api/extra-bonuses').send({ ...bonusBody, ctvId: owner.id }).expect(400);
+    await admin.post('/api/extra-bonuses').send({ ...bonusBody, amount: 0 }).expect(400);
+    await ctv.get('/api/extra-bonuses').expect(403);
+    const paidBonus = (await admin.post('/api/extra-bonuses').send({ ...bonusBody, paidAt: '2026-12-13' }).expect(201)).body;
+    const dueBonus = (await admin.post('/api/extra-bonuses').send({ ...bonusBody, amount: 200_000, note: '' }).expect(201)).body;
+    expect(paidBonus).toMatchObject({ month: '2026-11', paidAt: '2026-12-13' });
+    expect(dueBonus).toMatchObject({ payoutId: null, paidAt: null, note: null });
+    expect((await admin.get('/api/reports/dashboard?month=2026-11').expect(200)).body.totals).toMatchObject({
+      grossCommission: 3_470_000,
+      bonus: 100_000,
+      extraBonus: 1_500_000,
+      ctvTotal: 3_460_000,
+      paid: 3_260_000,
+      owed: 200_000,
+      profit: 10_000,
+      profitReceived: -980_000,
+      profitPending: 990_000,
+    });
+    const dec = (await admin.get('/api/reports/money-history?month=2026-12').expect(200)).body;
+    expect(dec).toMatchObject({ paid: 1_300_000, items: [{ deals: [], bonuses: [{ id: paidBonus.id, amount: 1_300_000 }] }] });
+    const view3 = (await ctv.get('/api/me/overview?month=2026-11').expect(200)).body;
+    expect(view3.summary).toMatchObject({ extraBonus: 1_500_000, ctvTotal: 3_460_000, paid: 3_260_000, unpaid: 200_000, unpaidAllTime: 200_000 });
+    expect(view3.extraBonuses).toContainEqual({ id: paidBonus.id, amount: 1_300_000, note: 'Thưởng KPI tháng 11', paid: true, paidAt: '2026-12-13' });
+
+    // Đã chuyển thì khoá tiền, chỉ sửa ghi chú; không xoá được
+    const { month: bMonth, amount: bAmount, paidAt: bPaidAt } = paidBonus;
+    await admin.patch(`/api/extra-bonuses/${paidBonus.id}`).send({ month: bMonth, amount: 1, paidAt: bPaidAt }).expect(409);
+    await admin.patch(`/api/extra-bonuses/${paidBonus.id}`).send({ month: bMonth, amount: bAmount, paidAt: null }).expect(409);
+    await admin.patch(`/api/extra-bonuses/${paidBonus.id}`).send({ month: bMonth, amount: bAmount, paidAt: bPaidAt, note: 'KPI' }).expect(200);
+    await admin.delete(`/api/extra-bonuses/${paidBonus.id}`).expect(409);
+
+    // Trả khoản chưa chuyển chung chỗ với phòng, rồi huỷ để quay lại chưa chuyển
+    expect((await admin.get('/api/payouts/outstanding').expect(200)).body).toEqual([
+      expect.objectContaining({ ctvId: sinh.id, dealCount: 0, bonusCount: 1, amount: 200_000, receivedAmount: 200_000 }),
+    ]);
+    await admin.post('/api/payouts').send({ ctvId: sinh.id, paidAt: '2026-12-14' }).expect(400);
+    const bonusPay = (await admin.post('/api/payouts').send({ ctvId: sinh.id, extraBonusIds: [dueBonus.id], paidAt: '2026-12-14' }).expect(201)).body;
+    expect(bonusPay).toMatchObject({ amount: 200_000, dealCount: 0, bonusCount: 1 });
+    await admin.post('/api/payouts').send({ ctvId: sinh.id, extraBonusIds: [dueBonus.id], paidAt: '2026-12-14' }).expect(400);
+    await admin.delete(`/api/payouts/${bonusPay.id}`).expect(204);
+    await admin.delete(`/api/payouts/${paidBonus.payoutId}`).expect(204);
+    expect((await admin.get('/api/extra-bonuses?month=2026-11&paid=no').expect(200)).body).toHaveLength(2);
+    await admin.delete(`/api/extra-bonuses/${paidBonus.id}`).expect(204);
+    await admin.delete(`/api/extra-bonuses/${dueBonus.id}`).expect(204);
+
+    // Thưởng công ty: cộng vào lãi của tháng thưởng, lịch sử theo ngày nhận; sửa, xoá tự do; CTV không gọi được
+    const before = (await admin.get('/api/reports/dashboard?month=2026-11').expect(200)).body;
+    const co = { month: '2026-11', amount: 2_000_000, note: 'Thưởng doanh số' };
+    await admin.post('/api/company-bonuses').send({ ...co, amount: 0 }).expect(400);
+    await ctv.get('/api/company-bonuses?month=2026-11').expect(403);
+    const coBonus = (await admin.post('/api/company-bonuses').send(co).expect(201)).body;
+    expect(coBonus).toMatchObject({ amount: 2_000_000, receivedAt: null });
+    const pendingDash = (await admin.get('/api/reports/dashboard?month=2026-11').expect(200)).body;
+    expect(pendingDash.rows).toEqual(before.rows);
+    expect(pendingDash.totals).toEqual({
+      ...before.totals,
+      companyBonus: 2_000_000,
+      profit: before.totals.profit + 2_000_000,
+      profitPending: before.totals.profitPending + 2_000_000,
+    });
+    await admin.put(`/api/company-bonuses/${coBonus.id}`).send({ ...co, receivedAt: '2026-12-13' }).expect(200);
+    expect((await admin.get('/api/reports/dashboard?month=2026-11').expect(200)).body.totals).toMatchObject({
+      companyBonusReceived: 2_000_000,
+      profitReceived: before.totals.profitReceived + 2_000_000,
+      profitPending: before.totals.profitPending,
+    });
+    expect((await admin.get('/api/reports/money-history?month=2026-12').expect(200)).body).toMatchObject({
+      received: 2_000_000,
+      items: [{ type: 'COMPANY_BONUS', date: '2026-12-13', bonuses: [{ month: '2026-11' }] }],
+    });
+    await admin.get('/api/reports/export/summary?month=2026-11').expect(200);
+    expect(JSON.stringify((await ctv.get('/api/me/overview?month=2026-11').expect(200)).body)).not.toContain('doanh số');
+    await admin.delete(`/api/company-bonuses/${coBonus.id}`).expect(204);
+    await admin.delete(`/api/company-bonuses/${coBonus.id}`).expect(404);
+
     // Huỷ đợt thanh toán: phòng trở lại chưa trả
     await admin.delete(`/api/payouts/${payout.id}`).expect(204);
     expect((await admin.get(`/api/deals/${deal.id}`).expect(200)).body.payout).toBeNull();

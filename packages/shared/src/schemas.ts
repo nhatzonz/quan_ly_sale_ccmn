@@ -150,13 +150,63 @@ export type DealBulkInput = z.infer<typeof dealBulkSchema>;
 
 // ---------- Thanh toán CTV ----------
 
-export const payoutCreateSchema = z.object({
-  ctvId: z.number().int().positive('Chọn CTV'),
-  dealIds: z.array(z.number().int().positive()).min(1, 'Chọn ít nhất 1 phòng').max(500),
-  paidAt: dateOnly,
-  note: optionalText(500),
-});
+export const payoutCreateSchema = z
+  .object({
+    ctvId: z.number().int().positive('Chọn CTV'),
+    dealIds: z.array(z.number().int().positive()).max(500).default([]),
+    extraBonusIds: z.array(z.number().int().positive()).max(500).default([]),
+    paidAt: dateOnly,
+    note: optionalText(500),
+  })
+  .refine((v) => v.dealIds.length + v.extraBonusIds.length > 0, {
+    message: 'Chọn ít nhất 1 khoản để trả',
+    path: ['dealIds'],
+  });
 export type PayoutCreateInput = z.infer<typeof payoutCreateSchema>;
+
+// ---------- Thưởng ngoài ----------
+
+const bonusMonth = z.string().regex(MONTH_PATTERN, 'Tháng không hợp lệ (YYYY-MM)');
+const bonusAmount = z
+  .number('Nhập số tiền')
+  .int('Phải là số nguyên')
+  .min(1, 'Nhập số tiền lớn hơn 0')
+  .max(1_000_000_000, 'Số tiền quá lớn');
+
+export const extraBonusCreateSchema = z.object({
+  ctvId: z.number('Chọn CTV').int().positive('Chọn CTV'),
+  month: bonusMonth,
+  amount: bonusAmount,
+  note: optionalText(500),
+  /** Ngày đã chuyển. null = chưa chuyển */
+  paidAt: dateOnly.nullable().default(null),
+});
+export type ExtraBonusCreateInput = z.infer<typeof extraBonusCreateSchema>;
+
+/** Sửa: không đổi được CTV. Có paidAt thì ghi nhận đã chuyển */
+export const extraBonusUpdateSchema = extraBonusCreateSchema.omit({ ctvId: true });
+export type ExtraBonusUpdateInput = z.infer<typeof extraBonusUpdateSchema>;
+
+export const extraBonusListQuerySchema = z.object({
+  ctvId: z.coerce.number().int().positive().optional(),
+  month: bonusMonth.optional(),
+  payoutId: z.coerce.number().int().positive().optional(),
+  paid: z.enum(['yes', 'no']).optional(),
+});
+export type ExtraBonusListQuery = z.infer<typeof extraBonusListQuerySchema>;
+
+// ---------- Thưởng công ty ----------
+
+export const companyBonusSchema = z.object({
+  month: bonusMonth,
+  amount: bonusAmount,
+  note: optionalText(500),
+  /** Ngày đã nhận. null = chưa nhận */
+  receivedAt: dateOnly.nullable().default(null),
+});
+export type CompanyBonusInput = z.infer<typeof companyBonusSchema>;
+
+export const companyBonusListQuerySchema = z.object({ month: bonusMonth });
 
 export const payoutListQuerySchema = z.object({
   ctvId: z.coerce.number().int().positive().optional(),

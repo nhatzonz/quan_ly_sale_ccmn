@@ -78,13 +78,16 @@ Sau mỗi lần `git pull`: `npm install`, `npm run db:generate -w @ccmn/api`, `
 | Trang | Việc |
 |---|---|
 | Phòng (trang mặc định) | Danh sách phòng theo tháng; tìm kiếm và lọc (tháng, CTV) trên header; tab theo tiến độ; thêm / sửa phòng ở trang riêng, dán tin nhắn CTV để tự điền; menu ⋮: sao chép tin gốc, khách chốt, đã nhận tiền công ty, đã chuyển tiền CTV, xoá; chọn nhiều phòng để làm hàng loạt; xuất Excel |
-| Tổng quan | 3 nhóm số liệu tháng, mỗi nhóm 3 ô: công ty trả (tổng, đã nhận, chưa nhận; kèm số phòng đã chốt), trả CTV (tổng, đã trả, còn nợ; kèm HH và thưởng), lãi (tổng, đã nhận, chưa nhận); bấm thẻ Trả CTV mở báo cáo chi tiết: hoa hồng, thưởng, tổng phải trả, đã trả, còn nợ theo từng CTV và từng phòng; số liệu theo CTV (đã chốt, tổng nhận về, HH, thưởng, đã trả, còn nợ); xuất Excel tổng hợp |
-| Trả tiền CTV | CTV đang được nợ bao nhiêu, trả được ngay bao nhiêu (công ty đã trả); chọn phòng để trả (mặc định chỉ phòng đã nhận HH); mã VietQR; tin đối soát; lịch sử và huỷ đợt trả |
+| Tổng quan | 3 nhóm số liệu tháng, mỗi nhóm 3 ô: công ty trả (tổng, đã nhận, chưa nhận; kèm số phòng đã chốt), trả CTV (tổng, đã trả, còn nợ; kèm HH, thưởng phòng, thưởng ngoài), lãi (tổng, đã nhận, chưa nhận); bấm thẻ Công ty trả mở chi tiết từng phòng đã nhận hay chưa và thêm / sửa thưởng công ty; bấm thẻ Trả CTV mở báo cáo chi tiết: hoa hồng, thưởng phòng, thưởng ngoài, tổng phải trả, đã trả, còn nợ theo từng CTV và từng khoản; thêm / sửa thưởng ngoài ở báo cáo này; số liệu theo CTV (đã chốt, tổng nhận về, HH, thưởng, đã trả, còn nợ); xuất Excel tổng hợp |
+| Trả tiền CTV | CTV đang được nợ bao nhiêu, trả được ngay bao nhiêu (công ty đã trả); chọn phòng và thưởng ngoài để trả (mặc định chỉ phòng đã nhận HH và thưởng ngoài); mã VietQR; tin đối soát; lịch sử và huỷ đợt trả |
+| Thưởng CTV, Thưởng công ty | Danh sách khoản thưởng của tháng, tổng, đã chuyển / nhận hay chưa; thêm, sửa, xoá. Điện thoại: trong mục "Thêm" |
 | Lịch sử tiền | Từng ngày trong tháng đã nhận hoa hồng phòng nào, đã trả CTV nào bao nhiêu; tổng nhận, tổng trả và phần còn lại. Tính theo ngày nhận / ngày trả, không theo ngày xem phòng |
 | Cộng tác viên | Thêm / sửa ở trang riêng; tạo tài khoản; tài khoản chưa đổi mật khẩu lần đầu hiện mật khẩu tạm để gửi lại; quyền xem riêng; "Xem như CTV" |
 | Nhập Excel cũ | Xem trước rồi mới ghi; nhập lại cùng file không bị trùng |
 | Cài đặt | % trừ mặc định, quyền xem mặc định của CTV |
 | Trang CTV (điện thoại) | Theo tháng: tổng được nhận, đã nhận, chưa nhận; bấm vào khối tiền để xem ngày nào nhận tiền phòng nào, hoa hồng và thưởng bao nhiêu; từng phòng kèm tiền và đã nhận hay chưa, bấm để xem nguyên form đã gửi (có nút sao chép), trạng thái, hoa hồng và thưởng; lịch sử nhận tiền. Chỉ phòng và tiền của chính mình, chỉ những phần admin cho xem |
+
+Tháng đang xem dùng chung cho mọi trang và được nhớ trên máy (localStorage) tới khi đăng xuất. Đang xem tháng hiện tại thì sang tháng mới tự chuyển theo.
 
 Trên điện thoại: thanh điều hướng dưới cùng (Phòng, Tổng quan, Trả tiền, CTV, Thêm); đổi mật khẩu và đăng xuất nằm trong mục "Thêm".
 
@@ -96,6 +99,8 @@ Phòng đã trả tiền cho CTV bị khoá: không đổi được CTV, trạng
 - Chỉ phòng **Đã chốt** mới tính tiền. Chờ chốt, Không chốt, **Bỏ cọc**: mọi khoản = 0 nhưng vẫn giữ thông tin.
 - HH nhận về = giá × %gốc. HH CTV = giá × (%gốc − %trừ). Chủ nhóm không nhận HH CTV.
 - Tổng trả CTV = HH CTV + thưởng. Lãi = HH nhận về − tổng trả CTV.
+- Thưởng công ty (`CompanyBonus`): công ty thưởng chủ nhóm, tính vào tháng admin chọn (không theo ngày nhận). Cộng vào tiền công ty trả và lãi của tháng, không thuộc CTV nào, CTV không thấy. Sửa, xoá tự do.
+- Thưởng ngoài (`ExtraBonus`): thưởng riêng cho CTV, không gắn với phòng, tính vào tháng admin chọn (không theo ngày chuyển). Cộng vào tổng trả CTV của tháng, trừ vào lãi và lãi đã nhận của tháng (kể cả chưa chuyển, vì không chờ tiền công ty). Đã chuyển = thuộc một đợt trả, khi đó khoá số tiền; CTV đọc được ghi chú.
 - Tháng tính theo **ngày xem phòng**.
 - Đã nhận tiền công ty: lưu ngày nhận (`commissionReceivedAt`). Đã trả CTV: phòng thuộc một đợt trả (`payoutId`).
 - "Khách fix 200k", "lộc 100k"... chỉ là ghi chú, không tự trừ.

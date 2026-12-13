@@ -1,18 +1,24 @@
-import { useCallback } from 'react'
+import { useCallback, useEffect } from 'react'
 import { LeftOutlined, RightOutlined } from '@ant-design/icons'
 import { Button, DatePicker, Space } from 'antd'
 import dayjs from 'dayjs'
 import { currentMonth, MONTH_PATTERN } from '@ccmn/shared'
-import { useSearchParams } from 'react-router'
+import { useLocation, useNavigationType, useSearchParams } from 'react-router'
+import { getSavedMonth, saveMonth } from '../utils/savedMonth'
 
 /**
- * Tháng đang xem, lưu trên URL (?thang=2026-11) để tải lại trang hoặc gửi link vẫn giữ tháng.
- * Mặc định là tháng hiện tại theo giờ Việt Nam.
+ * Tháng đang xem: nằm trên URL (?thang=2026-11) và được nhớ trên máy tới khi đăng xuất,
+ * nên sang trang khác hoặc mở lại web vẫn đúng tháng. Chưa chọn thì là tháng hiện tại theo giờ Việt Nam.
  */
 export function useMonthParam(): [string, (month: string) => void] {
   const [params, setParams] = useSearchParams()
   const raw = params.get('thang')
-  const month = raw && MONTH_PATTERN.test(raw) ? raw : currentMonth()
+  const urlMonth = raw && MONTH_PATTERN.test(raw) ? raw : null
+  // Bấm quay lại: URL cũ có thể mang tháng trước khi đổi, nên theo tháng đã nhớ.
+  // key 'default' là lần mở trang đầu tiên (ví dụ mở từ link), khi đó theo URL.
+  const { key } = useLocation()
+  const goingBack = useNavigationType() === 'POP' && key !== 'default'
+  const month = (goingBack ? null : urlMonth) ?? getSavedMonth() ?? currentMonth()
   const setMonth = useCallback(
     (m: string) =>
       setParams(
@@ -26,6 +32,11 @@ export function useMonthParam(): [string, (month: string) => void] {
       ),
     [setParams],
   )
+  useEffect(() => {
+    if (raw === null) return
+    if (raw === month) saveMonth(month)
+    else setMonth(month)
+  }, [raw, month, setMonth])
   return [month, setMonth]
 }
 

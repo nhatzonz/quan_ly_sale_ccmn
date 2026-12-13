@@ -1,4 +1,4 @@
-import { CrownFilled, PlusOutlined } from '@ant-design/icons'
+import { CrownFilled, GiftOutlined, PlusOutlined } from '@ant-design/icons'
 import { Alert, Button, Card, Empty, Skeleton, Table, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useNavigate } from 'react-router'
@@ -23,11 +23,21 @@ const ctvCells = (r: CtvReportRow) => [
   ...[
     { title: 'Tổng nhận về', amount: r.grossCommission, tone: 'plain' },
     { title: 'HH CTV', amount: r.ctvCommission, tone: 'plain' },
-    { title: 'Thưởng CTV', amount: r.bonus, tone: 'plain' },
+    { title: 'Thưởng CTV', amount: r.bonus + r.extraBonus, tone: 'plain' },
     { title: 'Đã trả CTV', amount: r.paid, tone: 'good' },
     { title: 'Còn nợ CTV', amount: r.owed, tone: 'warn' },
   ].map(({ amount, ...c }) => ({ ...c, value: formatVND(amount), zero: amount === 0 })),
 ]
+
+/**
+ * Ghép các phần bằng dấu +. Trong mỗi phần dùng khoảng trắng không ngắt:
+ * dài quá thì xuống dòng ở dấu +, không tách chữ khỏi số.
+ */
+const joinParts = (parts: Array<string | false>) =>
+  parts
+    .filter((v) => v !== false)
+    .map((v) => v.replaceAll(' ', '\u00a0'))
+    .join(' + ')
 
 /**
  * Tổng quan tháng: 3 nhóm số liệu (công ty trả, trả CTV, lãi), mỗi nhóm 3 ô,
@@ -43,32 +53,38 @@ export function DashboardPage() {
   const exportSummary = () => downloadFile('/reports/export/summary', { month })
 
   const t = data?.totals
-  // API cũ chưa có grossReceived thì coi như 0, tránh hiện NaN
-  const grossReceived = t?.grossReceived ?? 0
-  const phong = `/admin/phong?thang=${month}`
-  // Số của tháng: 3 nhóm, mỗi nhóm tổng = đã xong + còn lại. Ô có đường dẫn thì bấm để xem chi tiết
+  // Tiền công ty trả = HH các phòng + thưởng công ty
+  const companyTotal = t ? t.grossCommission + t.companyBonus : 0
+  const companyReceived = t ? t.grossReceived + t.companyBonusReceived : 0
+  // Số của tháng: 3 nhóm, mỗi nhóm tổng = đã xong + còn lại. Bấm thẻ Công ty trả, Trả CTV để xem chi tiết
   const groups: SumGroup[] = t
     ? [
         {
           title: 'Công ty trả',
-          note: `${t.closed} phòng đã chốt`,
+          note: t.companyBonus
+            ? joinParts([
+                `HH ${formatVND(t.grossCommission)}`,
+                `thưởng ${formatVND(t.companyBonus)}`,
+              ])
+            : `${t.closed} phòng đã chốt`,
           accent: 'blue',
+          to: `/admin/tong-quan/cong-ty?thang=${month}`,
           cells: [
-            { title: 'Tổng nhận về', value: t.grossCommission, tone: 'plain', to: phong },
-            { title: 'Đã nhận', value: grossReceived, tone: 'good' },
-            {
-              title: 'Chưa nhận',
-              value: t.grossCommission - grossReceived,
-              tone: 'warn',
-              to: `${phong}&tien-do=CHO_NHAN_HH`,
-            },
+            { title: 'Tổng nhận về', value: companyTotal, tone: 'plain' },
+            { title: 'Đã nhận', value: companyReceived, tone: 'good' },
+            { title: 'Chưa nhận', value: companyTotal - companyReceived, tone: 'warn' },
           ],
         },
         {
           title: 'Trả CTV',
-          note: t.bonus
-            ? `HH ${formatVND(t.ctvCommission)} + thưởng ${formatVND(t.bonus)}`
-            : 'Hoa hồng, chưa có thưởng',
+          note:
+            t.bonus || t.extraBonus
+              ? joinParts([
+                  `HH ${formatVND(t.ctvCommission)}`,
+                  t.bonus > 0 && `thưởng ${formatVND(t.bonus)}`,
+                  t.extraBonus > 0 && `thưởng ngoài ${formatVND(t.extraBonus)}`,
+                ])
+              : 'Hoa hồng, chưa có thưởng',
           accent: 'orange',
           to: `/admin/tong-quan/tra-ctv?thang=${month}`,
           cells: [
@@ -126,6 +142,7 @@ export function DashboardPage() {
     { title: 'Tổng nhận về', dataIndex: 'grossCommission', align: 'right', render: money },
     { title: 'HH CTV', dataIndex: 'ctvCommission', align: 'right', render: money },
     { title: 'Thưởng', dataIndex: 'bonus', align: 'right', render: money },
+    { title: 'Thưởng ngoài', dataIndex: 'extraBonus', align: 'right', render: money },
     { title: 'Đã trả', dataIndex: 'paid', align: 'right', render: money },
     {
       title: 'Còn nợ',
@@ -142,7 +159,7 @@ export function DashboardPage() {
       dataIndex: 'profit',
       align: 'right',
       render: (v: number) => (
-        <b className="money" style={{ color: '#237804' }}>
+        <b className="money" style={{ color: v < 0 ? '#cf1322' : '#237804' }}>
           {formatVND(v)}
         </b>
       ),
@@ -230,7 +247,7 @@ export function DashboardPage() {
                             {!r.active && <span className="m-sub"> (nghỉ)</span>}
                             {r.depositLost > 0 && <span className="m-sub"> · {r.depositLost} bỏ cọc</span>}
                           </span>
-                          {r.totalDeals > 0 ? (
+                          {r.totalDeals > 0 || r.extraBonus > 0 ? (
                             <span className="m-sub">
                               Lãi{' '}
                               <b className="money" style={{ color: r.profit < 0 ? '#cf1322' : '#237804' }}>
@@ -241,7 +258,7 @@ export function DashboardPage() {
                             <span className="m-sub">Chưa có phòng</span>
                           )}
                         </div>
-                        {r.totalDeals > 0 && (
+                        {(r.totalDeals > 0 || r.extraBonus > 0) && (
                           <div className="ctv-cells">
                             {ctvCells(r).map((c) => (
                               <div key={c.title} className={`sum-cell tone-${c.tone}${c.zero ? ' zero' : ''}`}>
@@ -251,8 +268,30 @@ export function DashboardPage() {
                             ))}
                           </div>
                         )}
+                        {r.extraBonus > 0 && (
+                          <div className="m-sub">Thưởng CTV gồm {formatVND(r.extraBonus)} thưởng ngoài</div>
+                        )}
                       </div>
                     ))}
+                    {t!.companyBonus > 0 && (
+                      <div
+                        className="m-card"
+                        style={{ cursor: 'pointer' }}
+                        onClick={() => navigate(`/admin/tong-quan/cong-ty?thang=${month}`)}
+                      >
+                        <div className="m-row">
+                          <b>
+                            <GiftOutlined /> Thưởng công ty
+                          </b>
+                          <span className="m-sub">
+                            Lãi{' '}
+                            <b className="money" style={{ color: '#237804' }}>
+                              {formatVND(t!.companyBonus)}
+                            </b>
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </>
@@ -267,8 +306,26 @@ export function DashboardPage() {
                   scroll={{ x: 1000 }}
                   locale={{ emptyText: <Empty description="Tháng này chưa có phòng" /> }}
                   summary={() =>
-                    data.rows.length > 1 ? (
+                    data.rows.length > 1 || t!.companyBonus > 0 ? (
                       <Table.Summary fixed>
+                        {t!.companyBonus > 0 && (
+                          <Table.Summary.Row>
+                            <Table.Summary.Cell index={0} colSpan={5}>
+                              <Typography.Link onClick={() => navigate(`/admin/tong-quan/cong-ty?thang=${month}`)}>
+                                <GiftOutlined /> Thưởng công ty
+                              </Typography.Link>
+                            </Table.Summary.Cell>
+                            <Table.Summary.Cell index={5} align="right">
+                              <span className="money">{formatVND(t!.companyBonus)}</span>
+                            </Table.Summary.Cell>
+                            <Table.Summary.Cell index={6} colSpan={5} />
+                            <Table.Summary.Cell index={11} align="right">
+                              <b className="money" style={{ color: '#237804' }}>
+                                {formatVND(t!.companyBonus)}
+                              </b>
+                            </Table.Summary.Cell>
+                          </Table.Summary.Row>
+                        )}
                         <Table.Summary.Row style={{ fontWeight: 600, background: '#fafafa' }}>
                           <Table.Summary.Cell index={0}>Tổng</Table.Summary.Cell>
                           <Table.Summary.Cell index={1} align="right">
@@ -283,7 +340,7 @@ export function DashboardPage() {
                           <Table.Summary.Cell index={4} align="right">
                             {t!.depositLost || ''}
                           </Table.Summary.Cell>
-                          {[t!.grossCommission, t!.ctvCommission, t!.bonus, t!.paid, t!.owed, t!.profit].map((v, i) => (
+                          {[companyTotal, t!.ctvCommission, t!.bonus, t!.extraBonus, t!.paid, t!.owed, t!.profit].map((v, i) => (
                             <Table.Summary.Cell key={i} index={5 + i} align="right">
                               <span className="money">{formatVND(v)}</span>
                             </Table.Summary.Cell>

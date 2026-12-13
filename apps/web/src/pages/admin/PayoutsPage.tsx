@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { CopyOutlined, DeleteOutlined, DownloadOutlined, QrcodeOutlined, RightOutlined } from '@ant-design/icons'
+import { CopyOutlined, DeleteOutlined, DownloadOutlined, GiftOutlined, QrcodeOutlined, RightOutlined } from '@ant-design/icons'
 import {
   Alert,
   App,
@@ -29,12 +29,14 @@ import {
   formatMonthVN,
   formatVND,
   type DealDto,
+  type ExtraBonusDto,
   type OutstandingDto,
   type PayoutDto,
 } from '@ccmn/shared'
 import {
   useCreatePayout,
   useDeletePayout,
+  useExtraBonuses,
   useOutstanding,
   usePayoutDeals,
   usePayouts,
@@ -46,13 +48,30 @@ import { MonthSwitcher } from '../../components/MonthSwitcher'
 import { SumCard } from '../../components/SumCard'
 import { HeaderPortal } from '../../layouts/HeaderSlot'
 import { copyText, errorMessage } from '../../utils/form'
+import { countLabel } from '../../utils/money'
 import { useIsMobile } from '../../utils/responsive'
 
 const fmt = (d: string) => dayjs(d).format('DD/MM')
 
-/** Tin nhắn đối soát gửi CTV: liệt kê từng phòng và tổng tiền */
-function buildReconcileText(ctvName: string, deals: DealDto[], total: number, paidAt: Dayjs): string {
-  const lines = deals.map((d, i) => {
+/** Một khoản phải trả: một phòng hoặc một khoản thưởng ngoài */
+type PayItem =
+  | { key: string; id: number; amount: number; ready: boolean; deal: DealDto; extra?: undefined }
+  | { key: string; id: number; amount: number; ready: true; deal?: undefined; extra: ExtraBonusDto }
+
+/** Gộp phòng và thưởng ngoài thành một danh sách. Thưởng ngoài không chờ công ty nên luôn trả được ngay */
+function toPayItems(deals: DealDto[], bonuses: ExtraBonusDto[]): PayItem[] {
+  return [
+    ...deals.map((d) => ({ key: `d${d.id}`, id: d.id, amount: d.ctvTotal, ready: !!d.commissionReceivedAt, deal: d })),
+    ...bonuses.map((b) => ({ key: `b${b.id}`, id: b.id, amount: b.amount, ready: true as const, extra: b })),
+  ]
+}
+
+const bonusTitle = (b: ExtraBonusDto) => `Thưởng ngoài ${formatMonthVN(b.month).toLowerCase()}`
+
+/** Tin nhắn đối soát gửi CTV: liệt kê từng phòng, thưởng ngoài và tổng tiền */
+function buildReconcileText(ctvName: string, items: PayItem[], total: number, paidAt: Dayjs): string {
+  const lines = items.map(({ deal: d, extra: b }, i) => {
+    if (b) return `${i + 1}. ${bonusTitle(b)}${b.note ? ` (${b.note})` : ''}: ${formatVND(b.amount)}`
     const parts = [`HH ${formatVND(d.ctvCommission)}`]
     if (d.bonus) parts.push(`thưởng ${formatVND(d.bonus)}`)
     return `${i + 1}. ${fmt(d.viewDate)} ${d.address}: ${parts.join(' + ')} = ${formatVND(d.ctvTotal)}`
@@ -65,17 +84,26 @@ function buildReconcileText(ctvName: string, deals: DealDto[], total: number, pa
   ].join('\n')
 }
 
-/** Chi tiết đợt thanh toán: các phòng trong đợt */
+/** Chi tiết đợt thanh toán: các phòng và thưởng ngoài trong đợt */
 function PayoutDealsRow({ payoutId }: { payoutId: number }) {
-  const { data, isPending } = usePayoutDeals(payoutId)
-  if (isPending) return <Skeleton active paragraph={{ rows: 2 }} />
+  const deals = usePayoutDeals(payoutId)
+  const bonuses = useExtraBonuses({ payoutId })
+  if (deals.isPending || bonuses.isPending) return <Skeleton active paragraph={{ rows: 2 }} />
   return (
     <List
       size="small"
-      dataSource={data}
-      renderItem={(d) => (
-        <List.Item extra={<span className="money">{formatVND(d.ctvTotal)}</span>}>
-          {fmt(d.viewDate)} · {d.address}
+      rowKey="key"
+      dataSource={toPayItems(deals.data ?? [], bonuses.data ?? [])}
+      renderItem={({ amount, deal: d, extra: b }) => (
+        <List.Item extra={<span className="money">{formatVND(amount)}</span>}>
+          {b ? (
+            <span>
+              <GiftOutlined /> {bonusTitle(b)}
+              {b.note ? ` · ${b.note}` : ''}
+            </span>
+          ) : (
+            `${fmt(d.viewDate)} · ${d.address}`
+          )}
         </List.Item>
       )}
     />
@@ -89,27 +117,34 @@ interface PayPanelProps {
   onClose: () => void
 }
 
-/** Khu trả tiền cho một CTV, 3 bước: chọn phòng, chuyển khoản, ghi nhận đã chuyển */
+/** Khu trả tiền cho một CTV, 3 bước: chọn khoản, chuyển khoản, ghi nhận đã chuyển */
 function PayPanel({ ctv, open, onClose }: PayPanelProps) {
   const { message } = App.useApp()
-  const { data: deals, isPending } = useUnpaidDeals(ctv.ctvId)
+  const unpaidDeals = useUnpaidDeals(ctv.ctvId)
+  const unpaidBonuses = useExtraBonuses({ ctvId: ctv.ctvId, paid: 'no' })
+  const isPending = unpaidDeals.isPending || unpaidBonuses.isPending
+  const loadError = unpaidDeals.error ?? unpaidBonuses.error
+  const items = useMemo(
+    () => toPayItems(unpaidDeals.data ?? [], unpaidBonuses.data ?? []),
+    [unpaidDeals.data, unpaidBonuses.data],
+  )
   const create = useCreatePayout()
-  const [selected, setSelected] = useState<number[]>([])
+  const [selected, setSelected] = useState<string[]>([])
   const [paidAt, setPaidAt] = useState<Dayjs>(dayjs())
   const [note, setNote] = useState('')
   const isMobile = useIsMobile()
   const [qrOpen, setQrOpen] = useState(false)
 
-  const receivedIds = useMemo(() => (deals ?? []).filter((d) => d.commissionReceivedAt).map((d) => d.id), [deals])
+  const readyKeys = useMemo(() => items.filter((i) => i.ready).map((i) => i.key), [items])
 
-  // Mặc định chỉ chọn phòng đã nhận HH từ công ty; phòng chưa nhận phải tích tay (ứng trước)
+  // Mặc định chỉ chọn phòng đã nhận HH từ công ty và thưởng ngoài; phòng chưa nhận phải tích tay (ứng trước)
   useEffect(() => {
-    setSelected(receivedIds)
-  }, [receivedIds])
+    setSelected(readyKeys)
+  }, [readyKeys])
 
-  const picked = useMemo(() => (deals ?? []).filter((d) => selected.includes(d.id)), [deals, selected])
-  const total = picked.reduce((s, d) => s + d.ctvTotal, 0)
-  const advance = picked.filter((d) => !d.commissionReceivedAt)
+  const picked = useMemo(() => items.filter((i) => selected.includes(i.key)), [items, selected])
+  const total = picked.reduce((s, i) => s + i.amount, 0)
+  const advance = picked.filter((i) => !i.ready)
   const bin = findBankBin(ctv.bankName)
   const qr =
     bin && ctv.bankAccount && total > 0
@@ -126,7 +161,8 @@ function PayPanel({ ctv, open, onClose }: PayPanelProps) {
     try {
       const p = await create.mutateAsync({
         ctvId: ctv.ctvId,
-        dealIds: selected,
+        dealIds: picked.filter((i) => i.deal).map((i) => i.id),
+        extraBonusIds: picked.filter((i) => i.extra).map((i) => i.id),
         paidAt: paidAt.format('YYYY-MM-DD'),
         note: note || null,
       })
@@ -138,9 +174,9 @@ function PayPanel({ ctv, open, onClose }: PayPanelProps) {
     }
   }
 
-  /** Bấm cả dòng để chọn / bỏ chọn phòng */
-  const toggle = (id: number) =>
-    setSelected((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]))
+  /** Bấm cả dòng để chọn / bỏ chọn */
+  const toggle = (key: string) =>
+    setSelected((keys) => (keys.includes(key) ? keys.filter((x) => x !== key) : [...keys, key]))
 
   const waitingTag = (
     <Tag color="orange" style={{ marginInlineStart: 6, marginInlineEnd: 0 }}>
@@ -148,52 +184,75 @@ function PayPanel({ ctv, open, onClose }: PayPanelProps) {
     </Tag>
   )
 
-  const columns: ColumnsType<DealDto> = [
-    { title: 'Ngày xem', dataIndex: 'viewDate', width: 90, render: fmt },
+  const columns: ColumnsType<PayItem> = [
+    { title: 'Ngày xem', key: 'date', width: 90, render: (_, i) => i.deal && fmt(i.deal.viewDate) },
     {
       title: 'Phòng',
-      dataIndex: 'address',
-      render: (v: string, d) => (
-        <>
-          {v}
-          {!d.commissionReceivedAt && waitingTag}
-        </>
-      ),
+      key: 'name',
+      render: (_, { deal, extra, ready }) =>
+        extra ? (
+          <>
+            <GiftOutlined /> {bonusTitle(extra)}
+            {extra.note && <div className="m-sub">{extra.note}</div>}
+          </>
+        ) : (
+          <>
+            {deal.address}
+            {!ready && waitingTag}
+          </>
+        ),
     },
     {
       title: 'HH',
-      dataIndex: 'ctvCommission',
+      key: 'hh',
       align: 'right',
-      render: (v: number) => <span className="money">{formatVND(v)}</span>,
+      render: (_, i) => <span className="money">{i.deal && formatVND(i.deal.ctvCommission)}</span>,
     },
     {
       title: 'Thưởng',
-      dataIndex: 'bonus',
+      key: 'bonus',
       align: 'right',
-      render: (v: number) => <span className="money">{v ? formatVND(v) : ''}</span>,
+      render: (_, i) => {
+        const v = i.extra ? i.extra.amount : i.deal.bonus
+        return <span className="money">{v ? formatVND(v) : ''}</span>
+      },
     },
     {
       title: 'Cộng',
-      dataIndex: 'ctvTotal',
+      dataIndex: 'amount',
       align: 'right',
       render: (v: number) => <b className="money">{formatVND(v)}</b>,
     },
   ]
 
-  /** Điện thoại: mỗi phòng một dòng gọn */
-  const mobileColumns: ColumnsType<DealDto> = [
+  /** Điện thoại: mỗi khoản một dòng gọn */
+  const mobileColumns: ColumnsType<PayItem> = [
     {
       key: 'card',
-      render: (_, d) => (
+      render: (_, { amount, ready, deal: d, extra: b }) => (
         <div>
           <div className="m-row">
-            <span>{d.address}</span>
-            <b className="money">{formatVND(d.ctvTotal)}</b>
+            <span>
+              {b ? (
+                <>
+                  <GiftOutlined /> {bonusTitle(b)}
+                </>
+              ) : (
+                d.address
+              )}
+            </span>
+            <b className="money">{formatVND(amount)}</b>
           </div>
           <div className="m-sub">
-            {fmt(d.viewDate)} · HH {formatVND(d.ctvCommission)}
-            {d.bonus ? ` + thưởng ${formatVND(d.bonus)}` : ''}
-            {!d.commissionReceivedAt && waitingTag}
+            {b ? (
+              b.note
+            ) : (
+              <>
+                {fmt(d.viewDate)} · HH {formatVND(d.ctvCommission)}
+                {d.bonus ? ` + thưởng ${formatVND(d.bonus)}` : ''}
+                {!ready && waitingTag}
+              </>
+            )}
           </div>
         </div>
       ),
@@ -217,7 +276,7 @@ function PayPanel({ ctv, open, onClose }: PayPanelProps) {
     else message.error('Không sao chép được')
   }
 
-  const count = deals?.length ?? 0
+  const count = items.length
   const confirmButton = (
     <Button
       type="primary"
@@ -227,41 +286,42 @@ function PayPanel({ ctv, open, onClose }: PayPanelProps) {
       loading={create.isPending}
       onClick={() => void confirm()}
     >
-      {picked.length === 0 ? 'Chọn phòng để trả' : `Đã chuyển ${formatVND(total)} đ`}
+      {picked.length === 0 ? 'Chọn khoản để trả' : `Đã chuyển ${formatVND(total)} đ`}
     </Button>
   )
 
   const body = (
     <>
       <div className="pay-step">
-        <b>1. Chọn phòng trả lần này</b>
-        {receivedIds.length < count && (
+        <b>1. Chọn khoản trả lần này</b>
+        {readyKeys.length < count && (
           <Space size={6}>
-            {receivedIds.length > 0 && (
-              <Button size="small" onClick={() => setSelected(receivedIds)}>
-                Trả được ngay ({receivedIds.length})
+            {readyKeys.length > 0 && (
+              <Button size="small" onClick={() => setSelected(readyKeys)}>
+                Trả được ngay ({readyKeys.length})
               </Button>
             )}
-            <Button size="small" onClick={() => setSelected((deals ?? []).map((d) => d.id))}>
+            <Button size="small" onClick={() => setSelected(items.map((i) => i.key))}>
               Tất cả ({count})
             </Button>
           </Space>
         )}
       </div>
-      <Table<DealDto>
-        rowKey="id"
+      {loadError && <Alert type="error" showIcon title={errorMessage(loadError)} style={{ marginBottom: 10 }} />}
+      <Table<PayItem>
+        rowKey="key"
         size="small"
         columns={isMobile ? mobileColumns : columns}
         showHeader={!isMobile}
-        dataSource={deals}
+        dataSource={items}
         loading={isPending}
         pagination={false}
         scroll={isMobile ? undefined : { x: 520 }}
-        onRow={(d) => ({ onClick: () => toggle(d.id), style: { cursor: 'pointer' } })}
+        onRow={(i) => ({ onClick: () => toggle(i.key), style: { cursor: 'pointer' } })}
         rowSelection={{
           columnWidth: isMobile ? 34 : undefined,
           selectedRowKeys: selected,
-          onChange: (k) => setSelected(k as number[]),
+          onChange: (k) => setSelected(k as string[]),
         }}
       />
       {advance.length > 0 && (
@@ -269,7 +329,7 @@ function PayPanel({ ctv, open, onClose }: PayPanelProps) {
           type="warning"
           showIcon
           style={{ marginTop: 10 }}
-          title={`Ứng trước ${formatVND(advance.reduce((s, d) => s + d.ctvTotal, 0))} đ: ${advance.length} phòng công ty chưa trả tiền cho bạn`}
+          title={`Ứng trước ${formatVND(advance.reduce((s, i) => s + i.amount, 0))} đ: ${advance.length} phòng công ty chưa trả tiền cho bạn`}
         />
       )}
 
@@ -371,17 +431,18 @@ function PayPanel({ ctv, open, onClose }: PayPanelProps) {
 /** Dòng phụ dưới tên CTV: bao nhiêu trả được ngay, bao nhiêu còn chờ công ty */
 function owedHint(o: OutstandingDto): ReactNode {
   const waiting = o.amount - o.receivedAmount
-  if (waiting === 0) return <span className="owed-ready">{o.dealCount} phòng · trả được ngay</span>
-  if (o.receivedAmount === 0) return `${o.dealCount} phòng · chờ công ty trả`
+  const count = countLabel(o.dealCount, o.bonusCount)
+  if (waiting === 0) return <span className="owed-ready">{count} · trả được ngay</span>
+  if (o.receivedAmount === 0) return `${count} · chờ công ty trả`
   return (
     <>
-      {o.dealCount} phòng · <span className="owed-ready">trả được ngay {formatVND(o.receivedAmount)}</span>
+      {count} · <span className="owed-ready">trả được ngay {formatVND(o.receivedAmount)}</span>
     </>
   )
 }
 
 /**
- * Trả tiền CTV: ai đang được nợ bao nhiêu (mọi tháng), trả theo từng phòng, lịch sử các đợt đã trả.
+ * Trả tiền CTV: ai đang được nợ bao nhiêu (mọi tháng), trả theo từng phòng và thưởng ngoài, lịch sử các đợt đã trả.
  * Điện thoại tách 2 tab Cần trả / Đã trả, bấm vào CTV mở tấm trượt để trả.
  * Phòng đã trả thì bị khoá tiền, không thể chuyển sang bỏ cọc.
  */
@@ -417,13 +478,13 @@ export function PayoutsPage() {
   const confirmRemove = (p: PayoutDto) =>
     modal.confirm({
       title: 'Huỷ lần trả này?',
-      content: `${p.ctvName} · ${formatVND(p.amount)} đ. Các phòng sẽ trở lại "chưa trả" để sửa hoặc trả lại.`,
+      content: `${p.ctvName} · ${formatVND(p.amount)} đ. Các khoản trong lần này sẽ trở lại "chưa trả" để sửa hoặc trả lại.`,
       okText: 'Huỷ lần trả',
       okButtonProps: { danger: true },
       cancelText: 'Đóng',
       onOk: () =>
         remove.mutateAsync(p.id).then(
-          () => message.success('Đã huỷ, các phòng trở lại chưa trả'),
+          () => message.success('Đã huỷ, các khoản trở lại chưa trả'),
           (e) => message.error(errorMessage(e)),
         ),
     })
@@ -456,7 +517,7 @@ export function PayoutsPage() {
           <div style={{ flex: 1, minWidth: 0 }}>
             <b>{p.ctvName}</b>
             <div className="m-sub">
-              {dayjs(p.paidAt).format('DD/MM/YYYY')} · {p.dealCount} phòng{p.note ? ` · ${p.note}` : ''}
+              {dayjs(p.paidAt).format('DD/MM/YYYY')} · {countLabel(p.dealCount, p.bonusCount)}{p.note ? ` · ${p.note}` : ''}
             </div>
           </div>
           <b className="money">{formatVND(p.amount)}</b>
@@ -469,7 +530,7 @@ export function PayoutsPage() {
   const historyColumns: ColumnsType<PayoutDto> = [
     { title: 'Ngày', dataIndex: 'paidAt', width: 100, render: (v: string) => dayjs(v).format('DD/MM/YYYY') },
     { title: 'CTV', dataIndex: 'ctvName' },
-    { title: 'Số phòng', dataIndex: 'dealCount', align: 'right', width: 90 },
+    { title: 'Gồm', key: 'count', width: 190, render: (_, p) => countLabel(p.dealCount, p.bonusCount) },
     {
       title: 'Số tiền',
       dataIndex: 'amount',
@@ -538,7 +599,7 @@ export function PayoutsPage() {
       dataSource={history.data}
       loading={history.isFetching && !history.data}
       pagination={false}
-      scroll={isMobile ? undefined : { x: 600 }}
+      scroll={isMobile ? undefined : { x: 680 }}
       rowClassName="pay-row"
       expandable={{
         expandRowByClick: true,

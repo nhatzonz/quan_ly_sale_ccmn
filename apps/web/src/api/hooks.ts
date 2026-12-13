@@ -11,6 +11,7 @@ import type {
   SettingsDto,
   SettingsInput,
 } from '@ccmn/shared'
+import { clearSavedMonth } from '../utils/savedMonth'
 import { api, ApiError } from './client'
 
 export const queryKeys = {
@@ -49,12 +50,13 @@ export function useLogin() {
   })
 }
 
-/** Đăng xuất: xoá toàn bộ dữ liệu đã tải */
+/** Đăng xuất: xoá toàn bộ dữ liệu đã tải và tháng đang nhớ */
 export function useLogout() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: () => api<void>('/auth/logout', { method: 'POST' }),
     onSettled: () => {
+      clearSavedMonth()
       qc.clear()
       qc.setQueryData(queryKeys.me, null)
     },

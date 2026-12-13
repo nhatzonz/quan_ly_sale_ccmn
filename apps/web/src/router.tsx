@@ -29,6 +29,12 @@ export const router = createBrowserRouter([
             lazy: async () => ({ Component: (await import('./pages/admin/DashboardPage')).DashboardPage }),
           },
           {
+            path: 'tong-quan/cong-ty',
+            lazy: async () => ({
+              Component: (await import('./pages/admin/CompanyPayReportPage')).CompanyPayReportPage,
+            }),
+          },
+          {
             path: 'tong-quan/tra-ctv',
             lazy: async () => ({ Component: (await import('./pages/admin/CtvPayReportPage')).CtvPayReportPage }),
           },
@@ -44,6 +50,14 @@ export const router = createBrowserRouter([
           {
             path: 'thanh-toan',
             lazy: async () => ({ Component: (await import('./pages/admin/PayoutsPage')).PayoutsPage }),
+          },
+          {
+            path: 'thuong-ctv',
+            lazy: async () => ({ Component: (await import('./pages/admin/BonusPages')).CtvBonusPage }),
+          },
+          {
+            path: 'thuong-cong-ty',
+            lazy: async () => ({ Component: (await import('./pages/admin/BonusPages')).CompanyBonusPage }),
           },
           {
             path: 'lich-su',

@@ -1,10 +1,12 @@
-import { ArrowLeftOutlined, CrownFilled, WalletOutlined } from '@ant-design/icons'
+import { useState } from 'react'
+import { ArrowLeftOutlined, CrownFilled, GiftOutlined, PlusOutlined, RightOutlined, WalletOutlined } from '@ant-design/icons'
 import { Alert, Button, Card, Empty, Skeleton, Table, Tag, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import dayjs from 'dayjs'
 import { useNavigate } from 'react-router'
-import { formatVND, type CtvReportRow } from '@ccmn/shared'
-import { useDashboard, useDeals } from '../../api/business'
+import { formatVND, type CtvReportRow, type ExtraBonusDto } from '@ccmn/shared'
+import { useDashboard, useDeals, useExtraBonuses } from '../../api/business'
+import { ExtraBonusModal } from '../../components/ExtraBonusModal'
 import { useMonthParam } from '../../components/MonthPicker'
 import { MonthSwitcher } from '../../components/MonthSwitcher'
 import { formatPercent } from '../../components/PercentInput'
@@ -16,12 +18,25 @@ import { useIsMobile } from '../../utils/responsive'
 const money = (v: number) => <span className={`money${v ? '' : ' pay-zero'}`}>{formatVND(v)}</span>
 const owedMoney = (v: number) => <b className={`money ${v ? 'pay-owed' : 'pay-zero'}`}>{formatVND(v)}</b>
 
-/** Các phòng phải trả tiền của một CTV trong tháng: HH, thưởng, đã trả hay chưa */
-function CtvDeals({ ctvId, month }: { ctvId: number; month: string }) {
+/** Đã trả ngày nào hay chưa trả */
+const paidTag = (paidAt: string | null | undefined) =>
+  paidAt ? <Tag color="green">Đã trả {dayjs(paidAt).format('DD/MM')}</Tag> : <Tag color="orange">Chưa trả</Tag>
+
+interface CtvDealsProps {
+  ctvId: number
+  month: string
+  onEditBonus: (b: ExtraBonusDto) => void
+  onAddBonus: () => void
+}
+
+/** Các khoản phải trả một CTV trong tháng: từng phòng (HH, thưởng) và thưởng ngoài, đã trả hay chưa */
+function CtvDeals({ ctvId, month, onEditBonus, onAddBonus }: CtvDealsProps) {
   const navigate = useNavigate()
-  const { data, isPending, error } = useDeals({ month, ctvId, status: ['DA_CHOT'], pageSize: 500 })
-  if (error) return <Alert type="error" showIcon title={errorMessage(error)} />
-  if (isPending) return <Skeleton active paragraph={{ rows: 2 }} />
+  const { data, error } = useDeals({ month, ctvId, status: ['DA_CHOT'], pageSize: 500 })
+  const bonuses = useExtraBonuses({ month, ctvId })
+  const failed = error ?? bonuses.error
+  if (failed) return <Alert type="error" showIcon title={errorMessage(failed)} />
+  if (!data || !bonuses.data) return <Skeleton active paragraph={{ rows: 2 }} />
   return (
     <div className="pay-deals">
       {data.items
@@ -47,21 +62,34 @@ function CtvDeals({ ctvId, month }: { ctvId: number; month: string }) {
             </div>
             <div className="pay-deal-total">
               <b className="money">{formatVND(d.ctvTotal)}</b>
-              {d.payout ? (
-                <Tag color="green">Đã trả {dayjs(d.payout.paidAt).format('DD/MM')}</Tag>
-              ) : (
-                <Tag color="orange">Chưa trả</Tag>
-              )}
+              {paidTag(d.payout?.paidAt)}
             </div>
           </div>
         ))}
+      {bonuses.data.map((b) => (
+        <button key={b.id} type="button" className="pay-deal pay-bonus" onClick={() => onEditBonus(b)}>
+          <span className="pay-deal-info">
+            <b>
+              <GiftOutlined /> Thưởng ngoài <RightOutlined style={{ fontSize: 10 }} />
+            </b>
+            {b.note && <span className="m-sub">{b.note}</span>}
+          </span>
+          <span className="pay-deal-total">
+            <b className="money">{formatVND(b.amount)}</b>
+            {paidTag(b.paidAt)}
+          </span>
+        </button>
+      ))}
+      <Button type="link" size="small" icon={<PlusOutlined />} onClick={onAddBonus} style={{ paddingInline: 0, marginTop: 4 }}>
+        Thưởng ngoài
+      </Button>
     </div>
   )
 }
 
 /**
  * Báo cáo trả CTV của một tháng (/admin/tong-quan/tra-ctv), mở từ thẻ "Trả CTV" trên Tổng quan:
- * hoa hồng + thưởng = tổng phải trả, đã trả và còn nợ; theo từng CTV, bấm vào CTV để xem từng phòng.
+ * hoa hồng + thưởng phòng + thưởng ngoài = tổng phải trả, đã trả và còn nợ; theo từng CTV, bấm vào CTV để xem từng phòng.
  */
 export function CtvPayReportPage() {
   const [month, setMonth] = useMonthParam()
@@ -69,6 +97,7 @@ export function CtvPayReportPage() {
   const isMobile = useIsMobile()
   const { data, isPending, error } = useDashboard(month)
   const t = data?.totals
+  const [editing, setEditing] = useState<{ bonus: ExtraBonusDto | null; ctvId?: number } | null>(null)
   // Chỉ CTV có tiền phải trả trong tháng, còn nợ nhiều lên đầu
   const rows = (data?.rows ?? [])
     .filter((r) => r.ctvTotal > 0)
@@ -98,7 +127,8 @@ export function CtvPayReportPage() {
     { title: 'CTV', key: 'name', render: (_, r) => name(r) },
     { title: 'Phòng chốt', dataIndex: 'closed', align: 'right', width: 100 },
     { title: 'Hoa hồng', dataIndex: 'ctvCommission', align: 'right', render: money },
-    { title: 'Thưởng', dataIndex: 'bonus', align: 'right', render: money },
+    { title: 'Thưởng phòng', dataIndex: 'bonus', align: 'right', render: money },
+    { title: 'Thưởng ngoài', dataIndex: 'extraBonus', align: 'right', render: money },
     {
       title: 'Tổng phải trả',
       dataIndex: 'ctvTotal',
@@ -125,8 +155,14 @@ export function CtvPayReportPage() {
           <div className="pay-lines">
             <span>Hoa hồng</span>
             {money(r.ctvCommission)}
-            <span>Thưởng</span>
+            <span>Thưởng phòng</span>
             {money(r.bonus)}
+            {r.extraBonus > 0 && (
+              <>
+                <span>Thưởng ngoài</span>
+                {money(r.extraBonus)}
+              </>
+            )}
             <b>Tổng phải trả</b>
             <b className="money">{formatVND(r.ctvTotal)}</b>
             <span>Đã trả</span>
@@ -167,24 +203,25 @@ export function CtvPayReportPage() {
           <div className="sum-grid">
             <SumCard
               group={{
-                title: 'Phải trả CTV',
-                note: 'Hoa hồng + thưởng',
+                title: 'Trả CTV',
+                note: t.ctvTotal ? `Đã trả ${Math.floor((t.paid / t.ctvTotal) * 100)}%` : '',
                 accent: 'orange',
                 cells: [
-                  { title: 'Hoa hồng', value: t.ctvCommission, tone: 'plain' },
-                  { title: 'Thưởng', value: t.bonus, tone: 'plain' },
                   { title: 'Tổng phải trả', value: t.ctvTotal, tone: 'plain' },
+                  { title: 'Đã trả', value: t.paid, tone: 'good' },
+                  { title: 'Còn nợ', value: t.owed, tone: 'warn' },
                 ],
               }}
             />
             <SumCard
               group={{
-                title: 'Đã chuyển cho CTV',
-                note: t.ctvTotal ? `Đã trả ${Math.floor((t.paid / t.ctvTotal) * 100)}%` : '',
-                accent: 'green',
+                title: 'Gồm những khoản',
+                note: 'Cộng lại ra tổng phải trả',
+                accent: 'blue',
                 cells: [
-                  { title: 'Đã trả', value: t.paid, tone: 'good' },
-                  { title: 'Còn nợ', value: t.owed, tone: 'warn' },
+                  { title: 'Hoa hồng', value: t.ctvCommission, tone: 'plain' },
+                  { title: 'Thưởng phòng', value: t.bonus, tone: 'plain' },
+                  { title: 'Thưởng ngoài', value: t.extraBonus, tone: 'plain' },
                 ],
               }}
             />
@@ -193,7 +230,11 @@ export function CtvPayReportPage() {
           <Card
             size={isMobile ? 'small' : undefined}
             title="Theo CTV"
-            extra={<span className="m-sub">Bấm vào CTV để xem từng phòng</span>}
+            extra={
+              <Button size="small" icon={<GiftOutlined />} onClick={() => setEditing({ bonus: null })}>
+                Thêm thưởng ngoài
+              </Button>
+            }
             styles={{ body: { padding: 0 } }}
           >
             <Table<CtvReportRow>
@@ -205,21 +246,36 @@ export function CtvPayReportPage() {
               showHeader={!isMobile}
               dataSource={rows}
               pagination={false}
-              scroll={isMobile ? undefined : { x: 820 }}
+              scroll={isMobile ? undefined : { x: 940 }}
               expandable={{
                 expandRowByClick: true,
                 columnWidth: isMobile ? 34 : 48,
-                expandedRowRender: (r) => <CtvDeals ctvId={r.ctvId} month={month} />,
+                expandedRowRender: (r) => (
+                  <CtvDeals
+                    ctvId={r.ctvId}
+                    month={month}
+                    onEditBonus={(bonus) => setEditing({ bonus })}
+                    onAddBonus={() => setEditing({ bonus: null, ctvId: r.ctvId })}
+                  />
+                ),
               }}
               rowClassName="pay-row"
               locale={{ emptyText: <Empty description="Tháng này chưa có tiền phải trả CTV" /> }}
             />
           </Card>
           <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginTop: 10 }}>
-            Tính các phòng đã chốt có ngày xem trong tháng. “Đã trả” là tiền của những phòng này, kể cả khi bạn chuyển vào
-            tháng sau.
+            Bấm vào CTV để xem từng khoản. Tính các phòng đã chốt có ngày xem trong tháng và thưởng ngoài của tháng. “Đã
+            trả” là tiền của những khoản này, kể cả khi bạn chuyển vào tháng sau.
           </Typography.Paragraph>
         </>
+      )}
+      {editing && (
+        <ExtraBonusModal
+          bonus={editing.bonus}
+          ctvId={editing.ctvId}
+          month={month}
+          onClose={() => setEditing(null)}
+        />
       )}
     </>
   )

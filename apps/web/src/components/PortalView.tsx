@@ -1,11 +1,12 @@
 import { type ReactNode, useRef, useState } from 'react'
-import { SearchOutlined } from '@ant-design/icons'
+import { GiftOutlined, SearchOutlined } from '@ant-design/icons'
 import { App, Button, Card, Drawer, Empty, Input, List, Modal, Skeleton, Tag, Typography } from 'antd'
 import dayjs from 'dayjs'
-import { formatMonthVN, formatVND, type PortalDealDto, type PortalOverviewDto } from '@ccmn/shared'
+import { formatMonthVN, formatVND, type PortalDealDto, type PortalExtraBonusDto, type PortalOverviewDto } from '@ccmn/shared'
 import { formatPercent } from './PercentInput'
 import { SumCard, type SumGroup } from './SumCard'
 import { copyText } from '../utils/form'
+import { countLabel } from '../utils/money'
 import { useIsMobile } from '../utils/responsive'
 
 interface Props {
@@ -231,14 +232,19 @@ function DealDetail({ deal }: { deal: PortalDealDto }) {
 }
 
 /** Chi tiết tiền của tháng: chưa nhận phòng nào, đã nhận ngày nào phòng nào bao nhiêu (gồm thưởng) */
-function MoneyDetail({ deals }: { deals: PortalDealDto[] }) {
-  const groups = new Map<string, PortalDealDto[]>()
-  for (const d of deals) {
-    if (d.status !== 'DA_CHOT' || !d.ctvTotal) continue
-    // 'x' lớn hơn mọi ngày nên nhóm chưa nhận đứng đầu, sau đó tới ngày nhận mới nhất
-    const key = d.paid === undefined ? 'all' : d.paidAt ? d.paidAt : 'x'
-    groups.set(key, [...(groups.get(key) ?? []), d])
+function MoneyDetail({ deals, bonuses }: { deals: PortalDealDto[]; bonuses: PortalExtraBonusDto[] }) {
+  const groups = new Map<string, { deals: PortalDealDto[]; bonuses: PortalExtraBonusDto[] }>()
+  // 'x' lớn hơn mọi ngày nên nhóm chưa nhận đứng đầu, sau đó tới ngày nhận mới nhất
+  const groupOf = (v: { paid?: boolean; paidAt?: string | null }) => {
+    const key = v.paid === undefined ? 'all' : v.paidAt ? v.paidAt : 'x'
+    const group = groups.get(key) ?? { deals: [], bonuses: [] }
+    groups.set(key, group)
+    return group
   }
+  for (const d of deals) {
+    if (d.status === 'DA_CHOT' && d.ctvTotal) groupOf(d).deals.push(d)
+  }
+  for (const b of bonuses) groupOf(b).bonuses.push(b)
   if (groups.size === 0) return <Empty description="Chưa có khoản tiền nào trong tháng này" />
   return (
     <div>
@@ -246,15 +252,19 @@ function MoneyDetail({ deals }: { deals: PortalDealDto[] }) {
         .sort(([a], [b]) => b.localeCompare(a))
         .map(([key, rows]) => {
           const tone = key === 'x' ? 'is-owed' : 'is-paid'
-          const label = key === 'x' ? 'Chưa nhận' : key === 'all' ? 'Phòng đã chốt' : `Nhận ngày ${fmtDate(key)}`
+          const label = key === 'x' ? 'Chưa nhận' : key === 'all' ? 'Các khoản' : `Nhận ${fmtDate(key)}`
           return (
             <section key={key} className={`portal-money-group ${tone}`}>
               <div className="portal-money-head">
                 <b>{label}</b>
-                <span className="m-sub">{rows.length} phòng</span>
-                <b className="money">{formatVND(rows.reduce((s, d) => s + (d.ctvTotal ?? 0), 0))}</b>
+                <span className="m-sub">{countLabel(rows.deals.length, rows.bonuses.length)}</span>
+                <b className="money">
+                  {formatVND(
+                    rows.deals.reduce((s, d) => s + (d.ctvTotal ?? 0), 0) + rows.bonuses.reduce((s, b) => s + b.amount, 0),
+                  )}
+                </b>
               </div>
-              {rows.map((d) => (
+              {rows.deals.map((d) => (
                 <div key={d.id} className="portal-money-row">
                   <span>
                     {dealTitle(d)}
@@ -266,6 +276,17 @@ function MoneyDetail({ deals }: { deals: PortalDealDto[] }) {
                     )}
                   </span>
                   <span className="money">{formatVND(d.ctvTotal ?? 0)}</span>
+                </div>
+              ))}
+              {rows.bonuses.map((b) => (
+                <div key={`b${b.id}`} className="portal-money-row">
+                  <span>
+                    <b className="portal-bonus">
+                      <GiftOutlined /> Thưởng ngoài
+                    </b>
+                    {b.note && <span className="m-sub">{b.note}</span>}
+                  </span>
+                  <span className="money">{formatVND(b.amount)}</span>
                 </div>
               ))}
             </section>
@@ -286,7 +307,7 @@ export function PortalView({ data, loading }: Props) {
   // Giữ phòng đang xem tới khi khung đóng hẳn để nội dung không biến mất giữa chừng
   const [detail, setDetail] = useState<{ deal: PortalDealDto | null; open: boolean }>({ deal: null, open: false })
   if (!data) return loading ? <Skeleton active /> : <Empty />
-  const { summary } = data
+  const { summary, extraBonuses = [] } = data
 
   const counts = new Map<CtvStage, number>()
   for (const d of data.deals) counts.set(ctvStage(d), (counts.get(ctvStage(d)) ?? 0) + 1)
@@ -321,11 +342,14 @@ export function PortalView({ data, loading }: Props) {
           <SumCard
             group={{ title: 'Tiền của bạn', note: counted, accent: 'green', cells, onClick: () => setMoneyOpen(true) }}
           />
-          {!!summary.bonus && summary.ctvCommission !== undefined && (
+          {!!(summary.bonus || summary.extraBonus) && summary.ctvCommission !== undefined && (
             <div className="portal-line">
-              <span>Gồm hoa hồng và thưởng</span>
+              <span>Hoa hồng{summary.bonus ? ' + thưởng' : ''}{summary.extraBonus ? ' + thưởng ngoài' : ''}</span>
               <span className="money">
-                {formatVND(summary.ctvCommission)} + {formatVND(summary.bonus)}
+                {[summary.ctvCommission, summary.bonus, summary.extraBonus]
+                  .filter((v) => !!v)
+                  .map((v) => formatVND(v!))
+                  .join(' + ')}
               </span>
             </div>
           )}
@@ -341,6 +365,31 @@ export function PortalView({ data, loading }: Props) {
         <Typography.Text>
           {formatMonthVN(data.month)}: {counted}
         </Typography.Text>
+      )}
+
+      {extraBonuses.length > 0 && (
+        <Card styles={{ body: { padding: 0 } }}>
+          {extraBonuses.map((b) => (
+            <div key={b.id} className="portal-row is-bonus">
+              <span className="portal-row-main">
+                <b>
+                  <GiftOutlined /> Thưởng ngoài
+                </b>
+                {b.note && <span className="m-sub">{b.note}</span>}
+              </span>
+              <span className="portal-row-side">
+                <b className="money" style={{ color: b.paid === false ? '#d46b08' : '#237804' }}>
+                  {formatVND(b.amount)}
+                </b>
+                {b.paid !== undefined && (
+                  <Tag color={b.paid ? 'green' : 'orange'} style={{ marginInlineEnd: 0 }}>
+                    {b.paidAt ? `Đã nhận ${dayjs(b.paidAt).format('DD/MM')}` : 'Chưa nhận'}
+                  </Tag>
+                )}
+              </span>
+            </div>
+          ))}
+        </Card>
       )}
 
       {counts.size > 1 && (
@@ -396,7 +445,7 @@ export function PortalView({ data, loading }: Props) {
                 <List.Item extra={<b className="money">{formatVND(p.amount)} đ</b>}>
                   <List.Item.Meta
                     title={fmtDate(p.paidAt)}
-                    description={`${p.dealCount} phòng${p.note ? ` · ${p.note}` : ''}`}
+                    description={`${countLabel(p.dealCount, p.bonusCount)}${p.note ? ` · ${p.note}` : ''}`}
                   />
                 </List.Item>
               )}
@@ -406,7 +455,7 @@ export function PortalView({ data, loading }: Props) {
       )}
 
       <Sheet title={`Tiền ${formatMonthVN(data.month).toLowerCase()}`} open={moneyOpen} onClose={() => setMoneyOpen(false)}>
-        <MoneyDetail deals={data.deals} />
+        <MoneyDetail deals={data.deals} bonuses={extraBonuses} />
       </Sheet>
       <Sheet title="Chi tiết phòng" open={detail.open} onClose={() => setDetail((v) => ({ ...v, open: false }))}>
         {detail.deal && <DealDetail key={detail.deal.id} deal={detail.deal} />}

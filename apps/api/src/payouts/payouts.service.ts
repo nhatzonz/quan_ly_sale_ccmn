@@ -35,13 +35,22 @@ export class PayoutsService {
       where: UNPAID_WHERE,
       select: { ctvId: true, ctvTotal: true, commissionReceivedAt: true },
     });
-    const byCtv = new Map<number, { dealCount: number; amount: number; receivedAmount: number }>();
+    const bonuses = await this.prisma.extraBonus.findMany({ where: { payoutId: null } });
+    const byCtv = new Map<number, { dealCount: number; bonusCount: number; amount: number; receivedAmount: number }>();
+    const empty = () => ({ dealCount: 0, bonusCount: 0, amount: 0, receivedAmount: 0 });
     for (const d of deals) {
-      const row = byCtv.get(d.ctvId) ?? { dealCount: 0, amount: 0, receivedAmount: 0 };
+      const row = byCtv.get(d.ctvId) ?? empty();
       row.dealCount++;
       row.amount += d.ctvTotal;
       if (d.commissionReceivedAt) row.receivedAmount += d.ctvTotal;
       byCtv.set(d.ctvId, row);
+    }
+    for (const b of bonuses) {
+      const row = byCtv.get(b.ctvId) ?? empty();
+      row.bonusCount++;
+      row.amount += b.amount;
+      row.receivedAmount += b.amount; // không phải chờ tiền công ty
+      byCtv.set(b.ctvId, row);
     }
     const ctvs = await this.prisma.ctv.findMany({ where: { id: { in: [...byCtv.keys()] } } });
     return ctvs
@@ -73,7 +82,7 @@ export class PayoutsService {
         ...(query.ctvId ? { ctvId: query.ctvId } : {}),
         ...(query.month ? { paidAt: monthRange(query.month) } : {}),
       },
-      include: { ctv: { select: { name: true } }, _count: { select: { deals: true } } },
+      include: { ctv: { select: { name: true } }, _count: { select: { deals: true, extraBonuses: true } } },
       orderBy: [{ paidAt: 'desc' }, { id: 'desc' }],
       take: 200,
     });
@@ -85,6 +94,7 @@ export class PayoutsService {
       amount: p.amount,
       note: p.note,
       dealCount: p._count.deals,
+      bonusCount: p._count.extraBonuses,
       createdAt: p.createdAt.toISOString(),
     }));
   }
@@ -100,11 +110,12 @@ export class PayoutsService {
   }
 
   /**
-   * Tạo đợt thanh toán: các phòng phải cùng CTV, đã chốt, chưa trả.
-   * Số tiền = tổng (HH CTV + thưởng) của các phòng, server tự tính.
+   * Tạo đợt thanh toán: các phòng phải cùng CTV, đã chốt, chưa trả; thưởng ngoài phải cùng CTV, chưa chuyển.
+   * Số tiền = tổng (HH CTV + thưởng) của các phòng + thưởng ngoài, server tự tính.
    */
   async create(input: PayoutCreateInput, userId: number): Promise<PayoutDto> {
     const ids = [...new Set(input.dealIds)];
+    const bonusIds = [...new Set(input.extraBonusIds)];
     const payout = await this.prisma.$transaction(async (tx) => {
       const deals = await tx.deal.findMany({ where: { ...UNPAID_WHERE, id: { in: ids }, ctvId: input.ctvId } });
       if (deals.length !== ids.length) {
@@ -112,7 +123,13 @@ export class PayoutsService {
           'Có phòng không hợp lệ: khác CTV, chưa chốt, đã thanh toán hoặc đã xoá. Tải lại trang rồi thử lại.',
         );
       }
-      const amount = deals.reduce((s, d) => s + d.ctvTotal, 0);
+      const bonuses = await tx.extraBonus.findMany({
+        where: { id: { in: bonusIds }, ctvId: input.ctvId, payoutId: null },
+      });
+      if (bonuses.length !== bonusIds.length) {
+        throw new BadRequestException('Có khoản thưởng ngoài đã chuyển hoặc đã xoá. Tải lại trang rồi thử lại.');
+      }
+      const amount = deals.reduce((s, d) => s + d.ctvTotal, 0) + bonuses.reduce((s, b) => s + b.amount, 0);
       const created = await tx.payout.create({
         data: {
           ctvId: input.ctvId,
@@ -127,6 +144,13 @@ export class PayoutsService {
         data: { payoutId: created.id },
       });
       if (linked.count !== ids.length) throw new BadRequestException('Phòng vừa được thanh toán ở nơi khác, thử lại');
+      const linkedBonus = await tx.extraBonus.updateMany({
+        where: { id: { in: bonusIds }, payoutId: null },
+        data: { payoutId: created.id },
+      });
+      if (linkedBonus.count !== bonusIds.length) {
+        throw new BadRequestException('Khoản thưởng vừa được chuyển ở nơi khác, thử lại');
+      }
       return created;
     });
     await this.activity.log({
@@ -134,17 +158,18 @@ export class PayoutsService {
       action: 'CREATE_PAYOUT',
       entity: 'Payout',
       entityId: payout.id,
-      detail: { ctvId: input.ctvId, dealIds: ids, amount: payout.amount },
+      detail: { ctvId: input.ctvId, dealIds: ids, extraBonusIds: bonusIds, amount: payout.amount },
     });
     return (await this.list({ ctvId: input.ctvId })).find((p) => p.id === payout.id)!;
   }
 
-  /** Huỷ đợt thanh toán: các phòng trở lại "chưa trả" */
+  /** Huỷ đợt thanh toán: các phòng và thưởng ngoài trở lại "chưa trả" */
   async remove(id: number, userId: number): Promise<void> {
     const payout = await this.prisma.payout.findUnique({ where: { id } });
     if (!payout) throw new NotFoundException('Không tìm thấy đợt thanh toán');
     await this.prisma.$transaction([
       this.prisma.deal.updateMany({ where: { payoutId: id }, data: { payoutId: null } }),
+      this.prisma.extraBonus.updateMany({ where: { payoutId: id }, data: { payoutId: null } }),
       this.prisma.payout.delete({ where: { id } }),
     ]);
     await this.activity.log({

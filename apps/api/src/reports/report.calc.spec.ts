@@ -70,6 +70,44 @@ describe('summarizeByCtv', () => {
     expect(totals.profit).toBe(rows.reduce((s, r) => s + r.profit, 0));
   });
 
+  it('thưởng ngoài: tăng phải trả, giảm lãi đã nhận; không đụng số của phòng và tiền công ty', () => {
+    const withBonus = summarizeByCtv(deals, CTVS, [
+      { ctvId: 1, amount: 1_300_000, paid: true },
+      { ctvId: 1, amount: 200_000, paid: false },
+      { ctvId: 4, amount: 50_000, paid: false },
+    ]);
+    const before = rows.find((r) => r.ctvName === 'Sinh')!;
+    expect(withBonus.rows.find((r) => r.ctvName === 'Sinh')).toEqual({
+      ...before,
+      extraBonus: 1_500_000,
+      ctvTotal: before.ctvTotal + 1_500_000,
+      paid: before.paid + 1_300_000,
+      owed: before.owed + 200_000,
+      profit: before.profit - 1_500_000,
+      profitReceived: before.profitReceived - 1_500_000,
+    });
+    expect(withBonus.totals.profit).toBe(withBonus.totals.profitReceived + withBonus.totals.profitPending);
+    expect(withBonus.totals.ctvTotal).toBe(totals.ctvTotal + 1_550_000);
+    // CTV đã nghỉ, không có phòng nhưng có thưởng thì vẫn hiện
+    expect(withBonus.rows.map((r) => r.ctvName)).toContain('Cũ');
+  });
+
+  it('thưởng công ty: chỉ cộng vào lãi ở tổng, không đổi dòng CTV, HH và tiền trả CTV', () => {
+    const r = summarizeByCtv(deals, CTVS, [], [
+      { amount: 2_000_000, received: true },
+      { amount: 500_000, received: false },
+    ]);
+    expect(r.rows).toEqual(rows);
+    expect(r.totals).toEqual({
+      ...totals,
+      companyBonus: 2_500_000,
+      companyBonusReceived: 2_000_000,
+      profit: totals.profit + 2_500_000,
+      profitReceived: totals.profitReceived + 2_000_000,
+      profitPending: totals.profitPending + 500_000,
+    });
+  });
+
   it('CTV đang hoạt động chưa có phòng vẫn hiện; CTV đã nghỉ không có phòng thì ẩn; xếp theo HH giảm dần', () => {
     expect(rows.map((r) => r.ctvName)).toEqual(['Sinh', 'Nhất', 'Minh']);
   });

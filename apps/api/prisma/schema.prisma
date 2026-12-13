@@ -44,7 +44,7 @@ model User {
 
 /// Cộng tác viên
 model Ctv {
-  id              Int         @id @default(autoincrement())
+  id              Int          @id @default(autoincrement())
   name            String
   phone           String?
   bankName        String?
@@ -53,16 +53,17 @@ model Ctv {
   /// % trừ riêng (phần vạn). null = dùng mặc định trong Setting
   deductionBps    Int?
   /// Chủ nhóm: không nhận hoa hồng CTV
-  isOwner         Boolean     @default(false)
-  active          Boolean     @default(true)
+  isOwner         Boolean      @default(false)
+  active          Boolean      @default(true)
   note            String?
-  searchText      String      @default("")
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
+  searchText      String       @default("")
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
   deletedAt       DateTime?
   user            User?
   deals           Deal[]
   payouts         Payout[]
+  extraBonuses    ExtraBonus[]
   viewPolicy      ViewPolicy?
 
   @@index([deletedAt, active])
@@ -121,41 +122,81 @@ model Deal {
 
 /// Một lần chuyển khoản cho CTV, gồm nhiều phòng
 model Payout {
-  id          Int      @id @default(autoincrement())
-  ctvId       Int
-  ctv         Ctv      @relation(fields: [ctvId], references: [id])
-  paidAt      DateTime
-  amount      Int
-  note        String?
-  createdById Int?
-  createdAt   DateTime @default(now())
-  deals       Deal[]
+  id           Int          @id @default(autoincrement())
+  ctvId        Int
+  ctv          Ctv          @relation(fields: [ctvId], references: [id])
+  paidAt       DateTime
+  amount       Int
+  note         String?
+  createdById  Int?
+  createdAt    DateTime     @default(now())
+  deals        Deal[]
+  extraBonuses ExtraBonus[]
 
   @@index([ctvId, paidAt])
 }
 
+/// Thưởng ngoài: chủ nhóm tự thưởng riêng cho CTV, không gắn với phòng nào, trừ vào lãi của tháng
+model ExtraBonus {
+  id          Int      @id @default(autoincrement())
+  ctvId       Int
+  ctv         Ctv      @relation(fields: [ctvId], references: [id])
+  /// Tháng tính thưởng (yyyy-MM), không phụ thuộc ngày chuyển
+  month       String
+  amount      Int
+  /// CTV đọc được ghi chú này
+  note        String?
+  /// Đợt thanh toán cho CTV. null = chưa chuyển
+  payoutId    Int?
+  payout      Payout?  @relation(fields: [payoutId], references: [id])
+  createdById Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([month])
+  @@index([ctvId, month])
+  @@index([payoutId])
+}
+
+/// Thưởng công ty trả cho chủ nhóm: cộng vào tiền nhận về và lãi của tháng, CTV không thấy
+model CompanyBonus {
+  id          Int       @id @default(autoincrement())
+  /// Tháng tính thưởng (yyyy-MM), không phụ thuộc ngày nhận
+  month       String
+  amount      Int
+  note        String?
+  /// Ngày nhận tiền. null = chưa nhận
+  receivedAt  DateTime?
+  createdById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([month])
+  @@index([receivedAt])
+}
+
 /// Quyền xem của CTV. ctvId = null là mẫu mặc định áp cho mọi CTV
 model ViewPolicy {
-  id                  Int       @id @default(autoincrement())
-  ctvId               Int?      @unique
-  ctv                 Ctv?      @relation(fields: [ctvId], references: [id])
-  showRoomCode        Boolean   @default(true)
-  showAddress         Boolean   @default(true)
-  showPrice           Boolean   @default(true)
-  showViewDate        Boolean   @default(true)
-  showCustomerName    Boolean   @default(false)
-  showCustomerPhone   Boolean   @default(false)
-  showCtvRate         Boolean   @default(false)
-  showCtvCommission   Boolean   @default(true)
-  showBonus           Boolean   @default(true)
-  showPaymentStatus   Boolean   @default(true)
-  showPayoutHistory   Boolean   @default(true)
-  showNote            Boolean   @default(false)
+  id                Int       @id @default(autoincrement())
+  ctvId             Int?      @unique
+  ctv               Ctv?      @relation(fields: [ctvId], references: [id])
+  showRoomCode      Boolean   @default(true)
+  showAddress       Boolean   @default(true)
+  showPrice         Boolean   @default(true)
+  showViewDate      Boolean   @default(true)
+  showCustomerName  Boolean   @default(false)
+  showCustomerPhone Boolean   @default(false)
+  showCtvRate       Boolean   @default(false)
+  showCtvCommission Boolean   @default(true)
+  showBonus         Boolean   @default(true)
+  showPaymentStatus Boolean   @default(true)
+  showPayoutHistory Boolean   @default(true)
+  showNote          Boolean   @default(false)
   /// Trạng thái được xem, ngăn cách bằng dấu phẩy, ví dụ "DA_CHOT,BO_COC"
-  visibleStatuses     String    @default("DA_CHOT,BO_COC")
+  visibleStatuses   String    @default("DA_CHOT,BO_COC")
   /// Chỉ xem phòng có ngày xem từ ngày này. null = không giới hạn
-  visibleFrom         DateTime?
-  updatedAt           DateTime  @updatedAt
+  visibleFrom       DateTime?
+  updatedAt         DateTime  @updatedAt
 }
 
 /// Cấu hình hệ thống dạng khoá - giá trị

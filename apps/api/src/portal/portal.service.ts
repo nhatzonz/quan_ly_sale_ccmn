@@ -44,6 +44,17 @@ export class PortalService {
       orderBy: [{ viewDate: 'desc' }, { id: 'desc' }],
     });
 
+    // Thưởng ngoài đi cùng quyền xem tiền thưởng. Giới hạn "chỉ xem từ ngày" tính theo tháng thưởng
+    const fromMonth = policy.visibleFrom?.slice(0, 7);
+    const extraBonuses =
+      policy.showBonus && (!fromMonth || month >= fromMonth)
+        ? await this.prisma.extraBonus.findMany({
+            where: { ctvId, month },
+            include: { payout: { select: { paidAt: true } } },
+            orderBy: { id: 'desc' },
+          })
+        : [];
+
     const visibleAmount = (d: Pick<Deal, 'ctvCommission' | 'ctvTotal'>) =>
       (policy.showCtvCommission ? d.ctvCommission : 0) + (policy.showBonus ? d.ctvTotal - d.ctvCommission : 0);
     const anyMoney = policy.showCtvCommission || policy.showBonus;
@@ -55,10 +66,15 @@ export class PortalService {
     };
     if (policy.showCtvCommission) summary.ctvCommission = sumBy(deals, (d) => d.ctvCommission);
     if (policy.showBonus) summary.bonus = sumBy(deals, (d) => d.ctvTotal - d.ctvCommission);
-    if (anyMoney) summary.ctvTotal = sumBy(deals, visibleAmount);
+    if (policy.showBonus) summary.extraBonus = sumBy(extraBonuses, (b) => b.amount);
+    if (anyMoney) summary.ctvTotal = sumBy(deals, visibleAmount) + sumBy(extraBonuses, (b) => b.amount);
     if (anyMoney && policy.showPaymentStatus) {
-      summary.paid = sumBy(deals.filter((d) => d.payoutId), visibleAmount);
-      summary.unpaid = sumBy(deals.filter((d) => !d.payoutId), visibleAmount);
+      summary.paid =
+        sumBy(deals.filter((d) => d.payoutId), visibleAmount) +
+        sumBy(extraBonuses.filter((b) => b.payoutId), (b) => b.amount);
+      summary.unpaid =
+        sumBy(deals.filter((d) => !d.payoutId), visibleAmount) +
+        sumBy(extraBonuses.filter((b) => !b.payoutId), (b) => b.amount);
       // Tiền còn được nhận ở mọi tháng, cùng điều kiện xem như trên
       const owed = await this.prisma.deal.findMany({
         where: {
@@ -70,7 +86,13 @@ export class PortalService {
         },
         select: { ctvCommission: true, ctvTotal: true },
       });
-      summary.unpaidAllTime = sumBy(owed, visibleAmount);
+      const owedBonuses = policy.showBonus
+        ? await this.prisma.extraBonus.findMany({
+            where: { ctvId, payoutId: null, ...(fromMonth && { month: { gte: fromMonth } }) },
+            select: { amount: true },
+          })
+        : [];
+      summary.unpaidAllTime = sumBy(owed, visibleAmount) + sumBy(owedBonuses, (b) => b.amount);
     }
 
     const result: PortalOverviewDto = {
@@ -87,18 +109,28 @@ export class PortalService {
       deals: deals.map((d) => toPortalDeal(d, policy)),
     };
 
+    if (policy.showBonus) {
+      result.extraBonuses = extraBonuses.map((b) => ({
+        id: b.id,
+        amount: b.amount,
+        note: b.note,
+        ...(policy.showPaymentStatus && { paid: !!b.payoutId, paidAt: b.payout ? dateToDateOnly(b.payout.paidAt) : null }),
+      }));
+    }
+
     if (policy.showPayoutHistory) {
       const payouts = await this.prisma.payout.findMany({
         where: { ctvId },
-        include: { _count: { select: { deals: true } } },
+        include: { _count: { select: { deals: true, extraBonuses: true } } },
         orderBy: { paidAt: 'desc' },
         take: 20,
       });
-      result.payouts = payouts.map((p: Payout & { _count: { deals: number } }) => ({
+      result.payouts = payouts.map((p: Payout & { _count: { deals: number; extraBonuses: number } }) => ({
         id: p.id,
         paidAt: dateToDateOnly(p.paidAt),
         amount: p.amount,
         dealCount: p._count.deals,
+        bonusCount: p._count.extraBonuses,
         note: p.note,
       }));
     }

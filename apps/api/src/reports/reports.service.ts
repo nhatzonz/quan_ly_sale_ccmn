@@ -26,7 +26,7 @@ export class ReportsService {
 
   /** Dashboard một tháng (theo ngày xem): tổng của tháng và số liệu từng CTV */
   async dashboard(month: string): Promise<DashboardDto> {
-    const [deals, ctvs] = await Promise.all([
+    const [deals, ctvs, extraBonuses, companyBonuses] = await Promise.all([
       this.prisma.deal.findMany({
         where: { deletedAt: null, viewDate: monthRange(month) },
         select: {
@@ -42,20 +42,24 @@ export class ReportsService {
       }),
       // Lấy cả CTV đã xoá: có phòng trong tháng thì vẫn hiện (như CTV đã nghỉ) để tổng khớp các dòng
       this.prisma.ctv.findMany(),
+      this.prisma.extraBonus.findMany({ where: { month }, select: { ctvId: true, amount: true, payoutId: true } }),
+      this.prisma.companyBonus.findMany({ where: { month }, select: { amount: true, receivedAt: true } }),
     ]);
 
     const { rows, totals } = summarizeByCtv(
       deals.map((d) => ({ ...d, received: !!d.commissionReceivedAt, paid: !!d.payoutId })),
       ctvs.map((c) => ({ id: c.id, name: c.name, isOwner: c.isOwner, active: c.active })),
+      extraBonuses.map((b) => ({ ctvId: b.ctvId, amount: b.amount, paid: !!b.payoutId })),
+      companyBonuses.map((b) => ({ amount: b.amount, received: !!b.receivedAt })),
     );
 
     return { month, totals, rows };
   }
 
-  /** Lịch sử tiền trong tháng: nhận HH từ công ty và trả CTV, theo ngày nhận / ngày trả */
+  /** Lịch sử tiền trong tháng: nhận HH, nhận thưởng từ công ty và trả CTV, theo ngày nhận / ngày trả */
   async moneyHistory(month: string): Promise<MoneyHistoryDto> {
     const range = monthRange(month);
-    const [deals, payouts] = await Promise.all([
+    const [deals, payouts, companyBonuses] = await Promise.all([
       this.prisma.deal.findMany({
         where: { deletedAt: null, status: 'DA_CHOT', commissionReceivedAt: range, grossCommission: { gt: 0 } },
         include: { ctv: { select: { name: true } } },
@@ -69,9 +73,11 @@ export class ReportsService {
             select: { id: true, roomCode: true, address: true, ctvTotal: true },
             orderBy: [{ viewDate: 'asc' }, { id: 'asc' }],
           },
+          extraBonuses: { select: { id: true, month: true, note: true, amount: true }, orderBy: { id: 'asc' } },
         },
         orderBy: { id: 'desc' },
       }),
+      this.prisma.companyBonus.findMany({ where: { receivedAt: range }, orderBy: { id: 'desc' } }),
     ]);
     const items: MoneyHistoryItem[] = [
       ...payouts.map((p) => ({
@@ -82,6 +88,17 @@ export class ReportsService {
         ctvName: p.ctv.name,
         note: p.note,
         deals: p.deals.map((d) => ({ id: d.id, roomCode: d.roomCode, address: d.address, amount: d.ctvTotal })),
+        bonuses: p.extraBonuses,
+      })),
+      ...companyBonuses.map((b) => ({
+        type: 'COMPANY_BONUS' as const,
+        id: b.id,
+        date: dateToDateOnly(b.receivedAt!),
+        amount: b.amount,
+        ctvName: '',
+        note: b.note,
+        deals: [],
+        bonuses: [{ id: b.id, month: b.month, note: b.note, amount: b.amount }],
       })),
       ...deals.map((d) => ({
         type: 'RECEIVED' as const,
@@ -91,11 +108,12 @@ export class ReportsService {
         ctvName: d.ctv.name,
         note: null,
         deals: [{ id: d.id, roomCode: d.roomCode, address: d.address, amount: d.grossCommission }],
+        bonuses: [],
       })),
     ];
     return {
       month,
-      received: sum(deals, 'grossCommission'),
+      received: sum(deals, 'grossCommission') + sum(companyBonuses, 'amount'),
       paid: sum(payouts, 'amount'),
       items: items.sort((a, b) => b.date.localeCompare(a.date)),
     };
@@ -179,16 +197,25 @@ export class ReportsService {
       size: 13,
     };
     const headers = [
-      'CTV', 'Tổng phòng', 'Đã chốt', 'Chờ chốt', 'Không chốt', 'Bỏ cọc', 'Tỷ lệ chốt', 'HH nhận về', 'HH CTV',
-      'Thưởng', 'Tổng trả CTV', 'Đã trả', 'Còn nợ CTV', 'Tổng lãi', 'Lãi đã thu', 'Lãi chờ thu',
+      'CTV', 'Tổng phòng', 'Đã chốt', 'Chờ chốt', 'Không chốt', 'Bỏ cọc', 'Tỷ lệ chốt', 'Công ty trả', 'HH CTV',
+      'Thưởng phòng', 'Thưởng ngoài', 'Tổng trả CTV', 'Đã trả', 'Còn nợ CTV', 'Tổng lãi', 'Lãi đã thu', 'Lãi chờ thu',
     ];
     ws.addRow(headers);
-    const toRow = (name: string, r: DashboardDto['totals']) => [
+    const toRow = (name: string, r: Omit<DashboardDto['rows'][number], 'ctvId' | 'ctvName' | 'isOwner' | 'active'>) => [
       name, r.totalDeals, r.closed, r.pending, r.rejected, r.depositLost, r.closeRate, r.grossCommission,
-      r.ctvCommission, r.bonus, r.ctvTotal, r.paid, r.owed, r.profit, r.profitReceived, r.profitPending,
+      r.ctvCommission, r.bonus, r.extraBonus, r.ctvTotal, r.paid, r.owed, r.profit, r.profitReceived, r.profitPending,
     ];
-    for (const r of data.rows) ws.addRow(toRow(r.ctvName, { ...r, holdingForCtv: 0 }));
-    ws.addRow(toRow('TỔNG CỘNG', data.totals)).font = { bold: true };
+    for (const r of data.rows) ws.addRow(toRow(r.ctvName, r));
+    const t = data.totals;
+    if (t.companyBonus > 0) {
+      // Không thuộc CTV nào: chỉ có tiền công ty trả và lãi
+      const row = ws.addRow(['Thưởng công ty']);
+      row.getCell(headers.indexOf('Công ty trả') + 1).value = t.companyBonus;
+      row.getCell(headers.indexOf('Tổng lãi') + 1).value = t.companyBonus;
+      row.getCell(headers.indexOf('Lãi đã thu') + 1).value = t.companyBonusReceived;
+      row.getCell(headers.indexOf('Lãi chờ thu') + 1).value = t.companyBonus - t.companyBonusReceived;
+    }
+    ws.addRow(toRow('TỔNG CỘNG', { ...t, grossCommission: t.grossCommission + t.companyBonus })).font = { bold: true };
     ws.getColumn(1).width = 16;
     for (let c = 2; c <= headers.length; c++) {
       ws.getColumn(c).width = c <= 6 ? 10 : 13;
